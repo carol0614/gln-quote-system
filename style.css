@@ -1400,9 +1400,11 @@ textarea { resize: vertical; min-height: 60px; }
 
   /* 新增 sections 的手機版 */
   .about-grid,
-  .why-grid,
-  .resource-grid,
-  .contact-grid { grid-template-columns: 1fr; }
+.why-grid,
+.resource-grid,
+.contact-grid { grid-template-columns: 1fr; overflow-x: hidden; }
+
+body { overflow-x: hidden; }
   .process-grid { grid-template-columns: 1fr; }
   .resource-arrow { display: none; }
   .line-cta-sub { font-size: 0.95rem; }
