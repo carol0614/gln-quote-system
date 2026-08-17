@@ -2156,6 +2156,11 @@ textarea { resize: vertical; min-height: 60px; }
 .case-cta a:hover { color: #5C4A37; }
 
 /* 手機橫向溢出萬用修復 */
+html, body {
+  overflow-x: hidden;
+  width: 100%;
+}
+
 * {
   max-width: 100%;
   box-sizing: border-box;
