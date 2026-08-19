@@ -73,9 +73,9 @@ h1, h2, h3, h4, h5, h6,
 p, li, dd, .field-hint, .step-hint,
 .callout-lead, .callout-foot, .resource-card p {
   text-wrap: pretty;
-  word-break: keep-all;       /* 禁止 CJK mid-word 斷行 */
+  /*word-break: keep-all;*/       /* 禁止 CJK mid-word 斷行 */
   overflow-wrap: break-word;  /* 超長英文/URL 允許斷 */
-  line-break: strict;         /* 嚴守 CJK 標點換行規則 */
+  line-break: normal;         /* 嚴守 CJK 標點換行規則 */
 }
 
 /* 3. 工具類：禁止換行（用於價格 + 單位、品牌名稱、數字組合）*/
