@@ -188,6 +188,110 @@ for (const c of cases) {
 }
 
 console.log(`\n========== 結果：${pass} / ${cases.length} pass ==========`);
+
+// ══════════════════════════════════════════════════════
+// 2026-08-30 新增：互斥選項 / 價格未定設備 / 未填題數 的行為驗證
+// （原 10 個對拍案例未動，baseline 不變）
+// ══════════════════════════════════════════════════════
+console.log('\n========== 新行為驗證 ==========\n');
+
+const BASE = {
+  caseType: 'midage', age: 18, ping: 28, county: '新北',
+  conditions: [], style: 'local',
+  rooms: 3, hasKitchen: true,
+  bathroomsRenovate: 2, bathroomsNew: 0,
+  regularWindows: 0, balconyWindows: 0,
+  largeEquipment: [], smartHome: 'none'
+};
+const reasonOf = (r, factor) => (r.confidence.reasons || []).find(x => x.factor === factor);
+
+const behaviours = [
+  {
+    name: 'C 區「無特殊狀況」＝加成 0、信心 +1、reason 顯示文字',
+    run: () => {
+      const none = estimate(params, { ...BASE, conditions: ['none'] });
+      const blank = estimate(params, { ...BASE, conditions: [] });
+      const rNone = reasonOf(none, '屋況勾選');
+      return none.total === blank.total          // 加成 0 → 總價不變
+        && rNone.score === 1                     // 拿最高那一檔
+        && rNone.detail === '無特殊狀況'
+        && reasonOf(blank, '屋況勾選').score === 0  // 沒勾＝不確定，比 none 低
+        && none.confidence.score > blank.confidence.score;
+    }
+  },
+  {
+    name: 'F 區「無需求」＝金額 0、不算大設備項數、不 NaN',
+    run: () => {
+      const r = estimate(params, { ...BASE, largeEquipment: ['none'] });
+      return Number.isFinite(r.total)
+        && r.largeEquipmentTotal === 0
+        && reasonOf(r, '大設備勾選').detail === '0 項';
+    }
+  },
+  {
+    name: '充電樁／Powerwall＋其他＝計 0 元、各 −1 分、產生註記',
+    run: () => {
+      const r = estimate(params, { ...BASE, largeEquipment: ['ev_powerwall', 'other'] });
+      const base = estimate(params, BASE);
+      return r.largeEquipmentTotal === 0
+        && r.total === base.total                       // 不進總價，避免亂報
+        && reasonOf(r, '價格未定設備').score === -2      // 每項 −1
+        && r.largeEquipmentNotes.length === 2
+        && r.largeEquipmentNotes.every(n => n.note);
+    }
+  },
+  {
+    name: '有定價設備混價格未定：只有定價項計金額',
+    run: () => {
+      const mix = estimate(params, { ...BASE, largeEquipment: ['water_filter', 'ev_powerwall'] });
+      const only = estimate(params, { ...BASE, largeEquipment: ['water_filter'] });
+      return mix.largeEquipmentTotal === only.largeEquipmentTotal
+        && Number.isFinite(mix.total);
+    }
+  },
+  {
+    name: 'missingAnswers：每 1 項 −1、最低 −3、不影響金額',
+    run: () => {
+      const m1 = estimate(params, { ...BASE, missingAnswers: [{ label: 'a' }] });
+      const m5 = estimate(params, { ...BASE, missingAnswers: [1, 2, 3, 4, 5].map(i => ({ label: i })) });
+      const base = estimate(params, BASE);
+      return reasonOf(base, '未填題數').score === 0
+        && reasonOf(m1, '未填題數').score === -1
+        && reasonOf(m5, '未填題數').score === -3        // 觸底
+        && m5.total === base.total                      // 只動信心度，不動金額
+        && m5.confidence.score === base.confidence.score - 3;
+    }
+  },
+  {
+    name: '未填愈多→區間愈寬（信心度確實下調）',
+    run: () => {
+      const base = estimate(params, BASE);
+      const m3 = estimate(params, { ...BASE, missingAnswers: [1, 2, 3].map(i => ({ label: i })) });
+      const w = r => r.clientRange[1] - r.clientRange[0];
+      return w(m3) > w(base);
+    }
+  },
+  {
+    name: '未知 equip key 不 crash、不產生 NaN',
+    run: () => {
+      const r = estimate(params, { ...BASE, largeEquipment: ['其他：中央除塵', 'nope'] });
+      return Number.isFinite(r.total) && r.largeEquipmentTotal === 0;
+    }
+  }
+];
+
+let bPass = 0;
+for (const b of behaviours) {
+  let ok = false, err = null;
+  try { ok = b.run() === true; } catch (e) { err = e; }
+  if (ok) { bPass++; console.log(`✅ ${b.name}`); }
+  else {
+    fail++; failed.push(b.name);
+    console.log(`❌ ${b.name}${err ? ' — 例外：' + err.message : ''}`);
+  }
+}
+console.log(`\n========== 新行為：${bPass} / ${behaviours.length} pass ==========`);
+
 if (fail > 0) {
   console.log(`失敗案例：${failed.join(', ')}`);
   process.exit(1);

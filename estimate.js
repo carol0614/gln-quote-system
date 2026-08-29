@@ -75,7 +75,10 @@
       const opt = params.large_equipment.options.find(o => o.key === key);
       if (!opt) continue;
       let amount = 0;
-      if (opt.apartment_10k_per_unit != null) {
+      if (opt.quote_on_request) {
+        // 價格不固定（充電樁 / Powerwall / 其他）→ 計 0 元，只在結果頁列註記，避免亂報
+        amount = 0;
+      } else if (opt.apartment_10k_per_unit != null) {
         const perUnit = isTownhouse ? opt.townhouse_10k_per_unit : opt.apartment_10k_per_unit;
         const basis = isTownhouse ? opt.unit_basis_townhouse : opt.unit_basis_apartment;
         const units = basis === 'floors' ? (floors || 2) : (rooms + 1);
@@ -84,8 +87,16 @@
         const v = isTownhouse ? opt.townhouse_10k : opt.apartment_10k;
         amount = (v == null) ? 0 : v;
       }
+      // 防 NaN：任一參數缺漏都不可污染總價
+      if (!Number.isFinite(amount)) amount = 0;
       total += amount;
-      lines.push({ key, label: opt.label, amount });
+      lines.push({
+        key,
+        label: opt.label,
+        amount,
+        quoteOnRequest: !!opt.quote_on_request,
+        note: opt.note || ''
+      });
     }
     return { total, lines };
   }
@@ -137,27 +148,56 @@
     reasons.push({ factor: '案型', detail: inputs.caseType, score: caseScore });
 
     // 屋況勾選數
-    const condCount = (inputs.conditions || []).length;
+    // 三態：明確「無特殊狀況」＞ 勾了 N 項 ＞ 完全沒勾（＝不確定）
+    const condKeys = inputs.conditions || [];
     let condScore = 0;
-    for (const tier of f.condition_count) {
-      if (condCount <= tier.max_count) { condScore = tier.score; break; }
+    let condDetail = '';
+    if (condKeys.indexOf('none') !== -1) {
+      condScore = (f.condition_none_score != null) ? f.condition_none_score : 1;
+      condDetail = '無特殊狀況';
+    } else if (condKeys.length === 0) {
+      condScore = (f.condition_unknown_score != null) ? f.condition_unknown_score : 0;
+      condDetail = '未勾選（現勘確認）';
+    } else {
+      for (const tier of f.condition_count) {
+        if (condKeys.length <= tier.max_count) { condScore = tier.score; break; }
+      }
+      condDetail = `${condKeys.length} 項`;
     }
     score += condScore;
-    reasons.push({ factor: '屋況勾選', detail: `${condCount} 項`, score: condScore });
+    reasons.push({ factor: '屋況勾選', detail: condDetail, score: condScore });
 
     // 風格
     const styleScore = f.style[inputs.style] || 0;
     score += styleScore;
     reasons.push({ factor: '風格', detail: inputs.style, score: styleScore });
 
-    // 大設備數
-    const equipCount = (inputs.largeEquipment || []).length;
+    // 大設備數（只算「有定價」的項目；none / 價格未定項目不進這條）
+    const equipOpts = (params.large_equipment && params.large_equipment.options) || [];
+    const equipOptOf = (k) => equipOpts.find(o => o.key === k);
+    const equipKeys = inputs.largeEquipment || [];
+    const unpricedKeys = equipKeys.filter(k => {
+      const o = equipOptOf(k);
+      return !!(o && o.quote_on_request);
+    });
+    const pricedCount = equipKeys.filter(k => {
+      const o = equipOptOf(k);
+      return !!o && !o.quote_on_request && o.key !== 'none';
+    }).length;
     let equipScore = 0;
     for (const tier of f.large_equipment_count) {
-      if (equipCount <= tier.max_count) { equipScore = tier.score; break; }
+      if (pricedCount <= tier.max_count) { equipScore = tier.score; break; }
     }
     score += equipScore;
-    reasons.push({ factor: '大設備勾選', detail: `${equipCount} 項`, score: equipScore });
+    reasons.push({ factor: '大設備勾選', detail: `${pricedCount} 項`, score: equipScore });
+
+    // 價格未定設備（充電樁 / Powerwall、其他）：每項 -1
+    if (f.unpriced_equipment && unpricedKeys.length > 0) {
+      const raw = unpricedKeys.length * f.unpriced_equipment.per_item;
+      const unpricedScore = Math.max(f.unpriced_equipment.min_score, raw);
+      score += unpricedScore;
+      reasons.push({ factor: '價格未定設備', detail: `${unpricedKeys.length} 項`, score: unpricedScore });
+    }
 
     // 年輕屋齡加分
     let ageScore = 0;
@@ -166,6 +206,17 @@
     }
     score += ageScore;
     reasons.push({ factor: `屋齡 < ${f.young_age_bonus.age_below}`, detail: `${inputs.age} 年`, score: ageScore });
+
+    // 未填題數（非必填留白、走預設值估算）：每 1 項 -1，最低 -3
+    if (f.missing_answers) {
+      const missingCount = (inputs.missingAnswers || []).length;
+      const raw = missingCount * f.missing_answers.per_item;
+      const missingScore = missingCount > 0
+        ? Math.max(f.missing_answers.min_score, raw)
+        : 0;
+      score += missingScore;
+      reasons.push({ factor: '未填題數', detail: `${missingCount} 項`, score: missingScore });
+    }
 
     // 找對應 tier
     const tier = params.confidence.tiers.find(t => score >= t.min_score) ||
@@ -195,6 +246,7 @@
    * @param {number} inputs.balconyWindows - 落地窗扇數
    * @param {string[]} inputs.largeEquipment - 大設備 key 陣列
    * @param {string} inputs.smartHome - 智能家電層級 key
+   * @param {Object[]} [inputs.missingAnswers] - 未填題目清單（每項 { step, section, label, defaultLabel }），只影響信心度
    */
   function estimate(params, inputs) {
     const {
@@ -205,7 +257,8 @@
       bathroomsRenovate = 0, bathroomsNew = 0,
       regularWindows = 0, balconyWindows = 0,
       largeEquipment = [],
-      smartHome = 'none'
+      smartHome = 'none',
+      missingAnswers = []
     } = inputs;
 
     const caseOpt = findCaseType(params, caseType);
@@ -253,7 +306,7 @@
     const total = engineeringSubtotal + designFee + supervisionFee + tax;
 
     // Step 9: 客戶區間（依信心度）
-    const conf = calcConfidence(params, { caseType, conditions, style, largeEquipment, age });
+    const conf = calcConfidence(params, { caseType, conditions, style, largeEquipment, age, missingAnswers });
     const lower = total * (1 + conf.tier.lower_pct / 100);
     const upper = total * (1 + conf.tier.upper_pct / 100);
 
@@ -279,6 +332,10 @@
       aircon: round1(aircon),
       largeEquipmentTotal: round1(equip.total),
       largeEquipmentLines: equip.lines,
+      // 價格未定的設備（充電樁 / Powerwall、其他）→ 結果頁列註記用，金額未計入區間
+      largeEquipmentNotes: equip.lines
+        .filter(l => l.quoteOnRequest)
+        .map(l => ({ key: l.key, label: l.label, note: l.note })),
       smartHome: { ...smart, amount: round1(smart.amount) },
       kitchen: round1(kitchen),
       bathroom: round1(bathroom),
