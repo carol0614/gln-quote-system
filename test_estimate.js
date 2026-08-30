@@ -220,12 +220,18 @@ const behaviours = [
     }
   },
   {
-    name: 'F 區「無需求」＝金額 0、不算大設備項數、不 NaN',
+    name: 'F 區「無需求」＝金額 0、信心 +1、比完全沒勾高（F5 三態）',
     run: () => {
-      const r = estimate(params, { ...BASE, largeEquipment: ['none'] });
-      return Number.isFinite(r.total)
-        && r.largeEquipmentTotal === 0
-        && reasonOf(r, '大設備勾選').detail === '0 項';
+      const none  = estimate(params, { ...BASE, largeEquipment: ['none'] });
+      const blank = estimate(params, { ...BASE, largeEquipment: [] });
+      const rNone = reasonOf(none, '大設備勾選');
+      return Number.isFinite(none.total)
+        && none.largeEquipmentTotal === 0
+        && none.total === blank.total                       // 金額 0，不影響總價
+        && rNone.score === 1                                // 拿最高檔
+        && rNone.detail === '無需求'
+        && reasonOf(blank, '大設備勾選').score === 0         // 沒勾＝不確定
+        && none.confidence.score > blank.confidence.score;  // 勾了確實比沒勾高
     }
   },
   {
@@ -250,16 +256,19 @@ const behaviours = [
     }
   },
   {
-    name: 'missingAnswers：每 1 項 −1、最低 −3、不影響金額',
+    name: 'missingAnswers：每 1 項區間 ±1%、最多 ±5%、不影響金額與等級',
     run: () => {
       const m1 = estimate(params, { ...BASE, missingAnswers: [{ label: 'a' }] });
-      const m5 = estimate(params, { ...BASE, missingAnswers: [1, 2, 3, 4, 5].map(i => ({ label: i })) });
+      const m6 = estimate(params, { ...BASE, missingAnswers: [1,2,3,4,5,6].map(i => ({ label: i })) });
       const base = estimate(params, BASE);
-      return reasonOf(base, '未填題數').score === 0
-        && reasonOf(m1, '未填題數').score === -1
-        && reasonOf(m5, '未填題數').score === -3        // 觸底
-        && m5.total === base.total                      // 只動信心度，不動金額
-        && m5.confidence.score === base.confidence.score - 3;
+      return reasonOf(base, '未填題數') === undefined      // 0 項不列（F7：不要空氣列）
+        && reasonOf(m1, '未填題數').widenPct === 1
+        && reasonOf(m6, '未填題數').widenPct === 5         // 觸頂
+        && m6.total === base.total                         // 只動區間，不動金額
+        && m6.confidence.score === base.confidence.score   // 不進 score
+        && m6.confidence.label === base.confidence.label   // 等級不變
+        && m6.confidence.lowerPct === base.confidence.lowerPct - 5
+        && m6.confidence.upperPct === base.confidence.upperPct + 5;
     }
   },
   {
@@ -269,6 +278,29 @@ const behaviours = [
       const m3 = estimate(params, { ...BASE, missingAnswers: [1, 2, 3].map(i => ({ label: i })) });
       const w = r => r.clientRange[1] - r.clientRange[0];
       return w(m3) > w(base);
+    }
+  },
+  {
+    // 2026-08-30 Carol 拍板：等級只有 4 階，任何扣分都會整階掉下去，
+    // 會讓多數客戶看到「區間僅供概念」紅字。改成不確定性只反映在區間寬度。
+    name: '一路點完（D 區 5 題留白）：等級不掉、區間變寬',
+    run: () => {
+      const mk = (extra) => estimate(params, {
+        caseType: 'midage', age: 18, ping: 28, county: '新北',
+        conditions: [], style: 'local', rooms: 3,
+        hasKitchen: true, bathroomsRenovate: 2, bathroomsNew: 0,
+        regularWindows: 0, balconyWindows: 0,
+        largeEquipment: [], smartHome: 'none', ...extra
+      });
+      const filled = mk({});
+      const walked = mk({ missingAnswers: [1, 2, 3, 4, 5].map(i => ({ label: i })) });
+      const w = r => r.clientRange[1] - r.clientRange[0];
+      console.log(`   \u21b3 全填：${filled.confidence.label} 區間 ${filled.clientRange[0]}-${filled.clientRange[1]}（寬 ${w(filled)}）｜` +
+                  `一路點完：${walked.confidence.label} 區間 ${walked.clientRange[0]}-${walked.clientRange[1]}（寬 ${w(walked)}）`);
+      return filled.confidence.label === '🟡 中'
+        && walked.confidence.label === '🟡 中'          // 等級不掉
+        && walked.confidence.score === filled.confidence.score
+        && w(walked) > w(filled);                        // 但區間確實變寬
     }
   },
   {

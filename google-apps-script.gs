@@ -81,6 +81,15 @@ const FORM_LABELS = {
 // ────────────────────────────────────────────────
 // 路由入口
 // ────────────────────────────────────────────────
+/**
+ * 數字欄位專用：0 是有效答案，不能被 falsy 判斷吃掉變空字串。
+ * 2026-08-30 新增——原本 `inp.age || ''` 會讓「屋齡 0 年」「坪數 0」在 Sheet 變空白。
+ * 只有 null / undefined / 空字串才回空字串，0 原樣寫入。
+ */
+function numCell(v) {
+  return (v === null || v === undefined || v === '') ? '' : v;
+}
+
 function doPost(e) {
   try {
     const data = JSON.parse(e.postData.contents);
@@ -144,13 +153,13 @@ function buildRow(data) {
   return [
     data.submittedAt || new Date().toISOString(),
     meta.email || '', meta.name || '', meta.phone || '',
-    inp.caseType || '', inp.age || '', inp.ping || '', inp.county || '',
+    inp.caseType || '', numCell(inp.age), numCell(inp.ping), inp.county || '',
     range[0] || '', range[1] || '', res.total || '', res.unitPrice || '',
-    res.confidence || '', res.confidenceScore || '',
+    res.confidence || '', numCell(res.confidenceScore),
     meta.budgetExpected || '', meta.budgetFlex || '',
     meta.startMonth || '', meta.moveInMonth || '',
     (inp.conditions || []).join('、'), inp.style || '',
-    inp.rooms || '', inp.floors || '', inp.balconies || 0,
+    numCell(inp.rooms), numCell(inp.floors), inp.balconies || 0,
     inp.bathroomsRenovate || 0, inp.bathroomsNew || 0,
     inp.hasKitchen ? 'Y' : 'N',
     inp.regularWindows || 0, inp.balconyWindows || 0,
@@ -215,8 +224,8 @@ function sendNotification(data) {
     `LINE ID：${meta.lineId || '（未填，後續主動引導加好友）'}`,
     `偏好聯絡：${meta.contactPref || ''}`,
     ``,
-    `案型：${inp.caseType || ''}（屋齡 ${inp.age || ''} 年）`,
-    `坪數：${inp.ping || ''}`,
+    `案型：${inp.caseType || ''}（屋齡 ${numCell(inp.age)} 年）`,
+    `坪數：${numCell(inp.ping)}`,
     `縣市：${inp.county || ''}`,
     `地址：${meta.address || ''}`,
     ``,

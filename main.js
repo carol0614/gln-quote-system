@@ -85,11 +85,13 @@
   };
 
   // 真必填＝少了就算不出預算分配（或法遵必要）。順序＝檢查順序。
+  // min / max：表單掛了 novalidate，瀏覽器不會擋，範圍一律由這裡把關。
   const REQUIRED_FIELDS = [
     { step: 1, name: 'caseType',  label: '案型',        type: 'radio' },
-    { step: 1, name: 'age',       label: '屋齡',        type: 'number' },
+    { step: 1, name: 'age',       label: '屋齡',        type: 'number', min: 0, max: 100, rangeMsg: '請填 0–100 之間的屋齡' },
     { step: 2, name: 'county',    label: '所在縣市',    type: 'select' },
-    { step: 2, name: 'ping',      label: '室內坪數',    type: 'number' },
+    { step: 2, name: 'ping',      label: '室內坪數',    type: 'number', min: 1, max: 500, rangeMsg: '請填 1–500 之間的坪數' },
+    { step: 2, name: 'rooms',     label: '房數',        type: 'select', min: 1, max: 5,   rangeMsg: '請選 1–5 房' },
     { step: 5, name: 'styleLevel', label: '設計風格層級', type: 'radio' },
     { step: 9, name: 'name',      label: '姓名 / 稱呼', type: 'text' },
     { step: 9, name: 'phone',     label: '聯絡電話',    type: 'text' },
@@ -99,15 +101,23 @@
   ];
 
   // 選填但會進計算的題目：留白＝未回答，走 fallback 並降信心度、結果頁列備註。
-  // 注意：填 0 ＝ 已回答（不列入此清單），只有「完全留白」才算未填。
+  // 注意：填 0 ＝ 已回答（不列入未填清單），只有「完全留白」才算未填。
+  // trackMissing: false ＝ 只做範圍檢查、不列入未填清單（有合理預設值、留著不吵使用者）。
   const OPTIONAL_TRACKED = [
-    { step: 2, name: 'rooms',          label: '房數',           type: 'select', defaultLabel: '3 房' },
-    { step: 4, name: 'bathRenovate',   label: '翻新既有廁所數', type: 'number', defaultLabel: '2 間' },
-    { step: 4, name: 'bathNew',        label: '新增廁所數',     type: 'number', defaultLabel: '0 間' },
+    { step: 1, name: 'floors',         label: '樓層數（透天用）', type: 'number', min: 1, max: 5,  rangeMsg: '請填 1–5 之間的樓層數', trackMissing: false },
+    { step: 1, name: 'lastReno',       label: '最近一次裝修',   type: 'number', min: 0, max: 100, rangeMsg: '請填 0–100 之間的年數', trackMissing: false },
+    { step: 2, name: 'balconies',      label: '陽台數',         type: 'number', min: 0, max: 20,  rangeMsg: '請填 0–20 之間的陽台數', trackMissing: false },
+    { step: 4, name: 'bathRenovate',   label: '翻新既有廁所數', type: 'number', min: 0, max: 10, rangeMsg: '請填 0–10 之間的數量', defaultLabel: '2 間' },
+    { step: 4, name: 'bathNew',        label: '新增廁所數',     type: 'number', min: 0, max: 10, rangeMsg: '請填 0–10 之間的數量', defaultLabel: '0 間' },
     { step: 4, name: 'kitchen',        label: '廚房翻新？',     type: 'radio',  defaultLabel: '是（翻新）' },
-    { step: 4, name: 'regularWindows', label: '一般窗扇數',     type: 'number', defaultLabel: '0 扇' },
-    { step: 4, name: 'balconyWindows', label: '落地窗扇數',     type: 'number', defaultLabel: '0 扇' }
+    { step: 4, name: 'regularWindows', label: '一般窗扇數',     type: 'number', min: 0, max: 50, rangeMsg: '請填 0–50 之間的扇數', defaultLabel: '0 扇' },
+    { step: 4, name: 'balconyWindows', label: '落地窗扇數',     type: 'number', min: 0, max: 20, rangeMsg: '請填 0–20 之間的扇數', defaultLabel: '0 扇' }
   ];
+
+  // 驗證用的合併清單：必填在前、選填在後，同一區塊內維持宣告順序（sort 是穩定的）。
+  const VALIDATED_FIELDS = REQUIRED_FIELDS.map(d => ({ ...d, required: true }))
+    .concat(OPTIONAL_TRACKED.map(d => ({ ...d, required: false })))
+    .sort((a, b) => a.step - b.step);
 
   // ────────────────────────────────────────────────
   // 取值 / 判空
@@ -156,16 +166,19 @@
     fullForm.querySelectorAll('.has-error').forEach(el => el.classList.remove('has-error'));
   }
 
-  function showFieldError(desc) {
+  function showFieldError(problem) {
+    const desc = problem.desc;
     clearStepErrors();
     const anchor = anchorFor(desc);
     if (!anchor) return;
 
+    const section = STEP_TITLES[desc.step] || '';
     const bar = document.createElement('p');
     bar.className = 'step-error';
     bar.setAttribute('role', 'alert');
-    bar.innerHTML =
-      `⚠️ 未填寫完畢：<b>${STEP_TITLES[desc.step] || ''}</b> → <b>${desc.label}</b>（必填）`;
+    bar.innerHTML = (problem.kind === 'range')
+      ? `⚠️ 填寫有誤：<b>${section}</b> → <b>${desc.label}</b>：${desc.rangeMsg || '數值超出可接受範圍'}`
+      : `⚠️ 未填寫完畢：<b>${section}</b> → <b>${desc.label}</b>（必填）`;
     anchor.parentNode.insertBefore(bar, anchor);
     anchor.classList.add('has-error');
 
@@ -175,11 +188,11 @@
     }
     bar.scrollIntoView({ behavior: 'smooth', block: 'center' });
 
-    // 使用者一填就把提示收掉
+    // 使用者改到「沒問題」才把提示收掉——只填了但仍超出範圍時要繼續留著
     const inputs = fullForm.querySelectorAll(`[name="${desc.name}"]`);
     inputs.forEach(inp => {
       const off = () => {
-        if (isAnswered(desc.name)) {
+        if (!problemOf(desc)) {
           bar.remove();
           anchor.classList.remove('has-error');
           inputs.forEach(i => {
@@ -193,27 +206,44 @@
     });
   }
 
-  // 回傳該區第一個未填的必填欄位描述；全部填好回 null
-  function firstMissingRequired(n) {
-    for (const desc of REQUIRED_FIELDS) {
-      if (desc.step !== n) continue;
-      if (!isAnswered(desc.name)) return desc;
+  // 檢查單一欄位。回傳 { desc, kind:'missing'|'range' }，沒問題回 null。
+  // 一律走 isAnswered / numOrNull（trim 判空），不用 falsy——否則坪數 0、屋齡 0 會被誤判。
+  function problemOf(desc) {
+    if (!isAnswered(desc.name)) {
+      return desc.required ? { desc, kind: 'missing' } : null;
+    }
+    if (desc.min != null || desc.max != null) {
+      const n = numOrNull(desc.name);
+      if (n == null) return { desc, kind: 'range' };                 // 填了但不是數字
+      if (desc.min != null && n < desc.min) return { desc, kind: 'range' };
+      if (desc.max != null && n > desc.max) return { desc, kind: 'range' };
     }
     return null;
   }
 
-  // 全表掃描（送出時用），依 REQUIRED_FIELDS 順序回第一個未填
-  function firstMissingRequiredAll() {
-    for (const desc of REQUIRED_FIELDS) {
-      if (!isAnswered(desc.name)) return desc;
+  // 回傳該區第一個有問題的欄位；全部 OK 回 null
+  function firstProblemIn(n) {
+    for (const desc of VALIDATED_FIELDS) {
+      if (desc.step !== n) continue;
+      const p = problemOf(desc);
+      if (p) return p;
+    }
+    return null;
+  }
+
+  // 全表掃描（送出時用）
+  function firstProblemAll() {
+    for (const desc of VALIDATED_FIELDS) {
+      const p = problemOf(desc);
+      if (p) return p;
     }
     return null;
   }
 
   function validateStep(n) {
-    const missing = firstMissingRequired(n);
-    if (!missing) { clearStepErrors(); return true; }
-    showFieldError(missing);
+    const problem = firstProblemIn(n);
+    if (!problem) { clearStepErrors(); return true; }
+    showFieldError(problem);
     return false;
   }
 
@@ -228,6 +258,19 @@
       clearStepErrors();
       if (currentStep > 1) showStep(currentStep - 1);
     });
+  });
+
+  // ────────────────────────────────────────────────
+  // Enter 鍵：全表單唯一的 submit 鈕在第 9 區，HTML implicit submission 會直接打到它，
+  // 客戶在 B 區按 Enter（或手機鍵盤的「送出／Go」）就會被彈到第 5 區、無聲跳過 C/D。
+  // 非第 9 區時一律改成「下一步」語意；textarea 要能正常換行。
+  // ────────────────────────────────────────────────
+  fullForm.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    if (e.target.tagName === 'TEXTAREA') return;
+    if (currentStep === 9) return;
+    e.preventDefault();
+    if (validateStep(currentStep) && currentStep < totalSteps) showStep(currentStep + 1);
   });
 
   // ────────────────────────────────────────────────
@@ -399,7 +442,7 @@
     // 只要 OPTIONAL_TRACKED 的題目留白就記一筆；填 0 不算未填（numOrNull / isAnswered 都用
     // trim() === '' 判空，不用 falsy）。這份清單同時餵給：結果頁備註區、信心度 missing_answers。
     const missingAnswers = OPTIONAL_TRACKED
-      .filter(d => !isAnswered(d.name))
+      .filter(d => d.trackMissing !== false && !isAnswered(d.name))
       .map(d => ({
         step: d.step,
         section: STEP_TITLES[d.step] || '',
@@ -552,8 +595,15 @@
     // 兩者都只影響送出的 payload，不動用來計算的 inputs。
     const meta = inputs.meta || {};
     const largeEquipmentOut = (inputs.largeEquipment || []).slice();
-    if (meta.equipOther && meta.equipOther.trim()) {
-      largeEquipmentOut.push(`其他：${meta.equipOther.trim()}`);
+    // GAS 端用 join('、') 寫成一格，所以「、」和「,」必須先換掉，
+    // 否則客戶打「中央除塵、暖風機、地暖」會在 Sheet 變成 3 個獨立設備。
+    const equipOtherClean = String(meta.equipOther || '')
+      .replace(/[、,\n\r]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 60);
+    if (equipOtherClean) {
+      largeEquipmentOut.push(`其他：${equipOtherClean}`);
     }
     const missingList = inputs.missingAnswers || [];
     const missingNote = missingList.length
@@ -737,6 +787,10 @@
 
     // ─── 信心度 reasons ───
     const reasonHtml = (conf.reasons || []).map(r => {
+      // 未填題數不影響等級，只拉寬區間 → 顯示「區間 ±N%」而不是分數，避免看起來像被扣分
+      if (r.widenPct) {
+        return `<li class="reason bad"><span class="reason-factor">${r.factor}</span><span class="reason-detail">${r.detail}</span><span class="reason-score nowrap">區間 ±${r.widenPct}%</span></li>`;
+      }
       const sign = r.score > 0 ? '+' : '';
       const cls = r.score > 0 ? 'good' : (r.score < 0 ? 'bad' : '');
       return `<li class="reason ${cls}"><span class="reason-factor">${r.factor}</span><span class="reason-detail">${r.detail}</span><span class="reason-score">${sign}${r.score}</span></li>`;
@@ -754,7 +808,7 @@
       <p class="result-eyebrow">Your Estimated Range</p>
       <h2 class="result-range">NT$ ${fmt(result.clientRange[0])} – ${fmt(result.clientRange[1])} 萬</h2>
       <p class="result-confidence">${conf.label}　·　${conf.strategy}</p>
-      <p class="result-conf-meta">區間寬度 ${conf.lowerPct}% / +${conf.upperPct}%　·　信心分 ${conf.score >= 0 ? '+' : ''}${conf.score}　·　依您填的 5 項條件動態計算</p>
+      <p class="result-conf-meta">區間寬度 ${conf.lowerPct}% / +${conf.upperPct}%　·　信心分 ${conf.score >= 0 ? '+' : ''}${conf.score}　·　依您填的 <span class="nowrap">${(conf.reasons || []).length} 項</span>條件動態計算</p>
 
       ${missingBlock}
       ${oldHouseBlock}
@@ -852,7 +906,7 @@
         <p class="result-line-eyebrow">🎁 LINE 好友限定</p>
         <p class="result-line-title">${meta.lineId ? '預約專人諮詢領取限定資源' : '預約專人諮詢，領取限定資源'}</p>
         <p class="result-line-sub">${meta.lineId
-          ? `已收到您的 LINE ID <strong>${meta.lineId}</strong>，專人聯絡時將同步推送：`
+          ? `已收到您的 LINE ID <strong>${escapeHtml(meta.lineId)}</strong>，專人聯絡時將同步推送：`
           : '請告知您的 LINE ID（或留言「預算分配表」），即可同步收到：'}</p>
         <ul class="result-line-perks">
           <li>📕 <strong>必檢測工程清單</strong>（依您的案型客製，限定資源）</li>
@@ -886,14 +940,21 @@
     e.preventDefault();
     if (!PARAMS) { alert('參數尚未載入，請稍候。'); return; }
 
+    // 第二道防呆：任何非第 9 區觸發的 submit（Enter、手機鍵盤 Go、程式誤觸）
+    // 都不當成「送出」，改成前進一區，避免客戶被彈過中間區塊。
+    if (currentStep !== 9) {
+      if (validateStep(currentStep) && currentStep < totalSteps) showStep(currentStep + 1);
+      return;
+    }
+
     // 全表掃描必填（含前面區塊）。缺什麼就跳回那一區、捲到那一題、講清楚哪一區哪一段，
     // 不再只丟一句「表單資料不完整」。
-    const missing = firstMissingRequiredAll();
-    if (missing) {
-      if (missing.step !== currentStep) showStep(missing.step, true);
+    const problem = firstProblemAll();
+    if (problem) {
+      if (problem.desc.step !== currentStep) showStep(problem.desc.step, true);
       // 直接同步呼叫：showStep 只是切 class，版面立即可量。
       // 不用 requestAnimationFrame——分頁在背景時 rAF 會被凍結，提示就永遠不會出現。
-      showFieldError(missing);
+      showFieldError(problem);
       return;
     }
 

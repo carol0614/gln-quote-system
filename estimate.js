@@ -184,12 +184,23 @@
       const o = equipOptOf(k);
       return !!o && !o.quote_on_request && o.key !== 'none';
     }).length;
+    // 三態：明確「無需求」＞ 勾了 N 項 ＞ 完全沒勾（＝不確定），與 C 區屋況同一套邏輯
     let equipScore = 0;
-    for (const tier of f.large_equipment_count) {
-      if (pricedCount <= tier.max_count) { equipScore = tier.score; break; }
+    let equipDetail = '';
+    if (equipKeys.indexOf('none') !== -1) {
+      equipScore = (f.equipment_none_score != null) ? f.equipment_none_score : 1;
+      equipDetail = '無需求';
+    } else if (equipKeys.length === 0) {
+      equipScore = (f.equipment_unknown_score != null) ? f.equipment_unknown_score : 0;
+      equipDetail = '未勾選（現勘確認）';
+    } else {
+      for (const tier of f.large_equipment_count) {
+        if (pricedCount <= tier.max_count) { equipScore = tier.score; break; }
+      }
+      equipDetail = `${pricedCount} 項`;
     }
     score += equipScore;
-    reasons.push({ factor: '大設備勾選', detail: `${pricedCount} 項`, score: equipScore });
+    reasons.push({ factor: '大設備勾選', detail: equipDetail, score: equipScore });
 
     // 價格未定設備（充電樁 / Powerwall、其他）：每項 -1
     if (f.unpriced_equipment && unpricedKeys.length > 0) {
@@ -207,21 +218,23 @@
     score += ageScore;
     reasons.push({ factor: `屋齡 < ${f.young_age_bonus.age_below}`, detail: `${inputs.age} 年`, score: ageScore });
 
-    // 未填題數（非必填留白、走預設值估算）：每 1 項 -1，最低 -3
-    if (f.missing_answers) {
-      const missingCount = (inputs.missingAnswers || []).length;
-      const raw = missingCount * f.missing_answers.per_item;
-      const missingScore = missingCount > 0
-        ? Math.max(f.missing_answers.min_score, raw)
-        : 0;
-      score += missingScore;
-      reasons.push({ factor: '未填題數', detail: `${missingCount} 項`, score: missingScore });
-    }
-
-    // 找對應 tier
+    // 找對應 tier（未填題數刻意不進 score——見下）
     const tier = params.confidence.tiers.find(t => score >= t.min_score) ||
                  params.confidence.tiers[params.confidence.tiers.length - 1];
-    return { score, tier, reasons };
+
+    // 未填題數（非必填留白、走預設值估算）：只拉寬區間，不動信心度等級。
+    // 2026-08-30 Carol 拍板：等級只有 4 階，任何扣分都會整階掉下去，
+    // 會讓大多數客戶看到「區間僅供概念」紅字。改成「不確定性反映在區間寬度」。
+    // 0 項時整條不列——否則結果頁會多一行「未填題數 0 項」的空氣列。
+    const missingCount = (inputs.missingAnswers || []).length;
+    let widenPct = 0;
+    if (f.missing_answers && missingCount > 0) {
+      const raw = missingCount * f.missing_answers.range_widen_pct_per_item;
+      widenPct = Math.min(f.missing_answers.max_widen_pct, raw);
+      reasons.push({ factor: '未填題數', detail: `${missingCount} 項`, score: 0, widenPct: widenPct });
+    }
+
+    return { score, tier, reasons, widenPct };
   }
 
   // ────────────────────────────────────────────────
@@ -307,8 +320,11 @@
 
     // Step 9: 客戶區間（依信心度）
     const conf = calcConfidence(params, { caseType, conditions, style, largeEquipment, age, missingAnswers });
-    const lower = total * (1 + conf.tier.lower_pct / 100);
-    const upper = total * (1 + conf.tier.upper_pct / 100);
+    // 未填題目讓區間上下各拉寬 widenPct，但不改 tier 的標籤與文案
+    const lowerPct = conf.tier.lower_pct - conf.widenPct;
+    const upperPct = conf.tier.upper_pct + conf.widenPct;
+    const lower = total * (1 + lowerPct / 100);
+    const upper = total * (1 + upperPct / 100);
 
     // 6 大類分區（給結果頁顯示用）
     // 2026-05-24：split 以 caseType 為 key，5 類各自區分（含 townhouse_mid / townhouse_old）
@@ -349,8 +365,9 @@
       confidence: {
         score: conf.score,
         label: conf.tier.label,
-        lowerPct: conf.tier.lower_pct,
-        upperPct: conf.tier.upper_pct,
+        lowerPct: lowerPct,
+        upperPct: upperPct,
+        widenPct: conf.widenPct,
         strategy: conf.tier.strategy,
         color: conf.tier.color,
         reasons: conf.reasons

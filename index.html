@@ -540,8 +540,8 @@
             <input type="number" name="balconies" min="0" max="20" value="0">
           </div>
           <div class="field">
-            <label>房數</label>
-            <select name="rooms">
+            <label>房數 <span class="req">*</span></label>
+            <select name="rooms" required>
               <option value="">—</option>
               <option value="1">1 房</option>
               <option value="2">2 房</option>
@@ -549,7 +549,7 @@
               <option value="4">4 房</option>
               <option value="5">5 房以上</option>
             </select>
-            <p class="field-hint">留空＝未回答，將以 <span class="nowrap">3 房</span>估算。</p>
+            <p class="field-hint">冷氣台數依房數推算，需要您實際填寫。</p>
           </div>
           <div class="field">
             <label>現況廳/衛/廚數</label>
@@ -729,6 +729,11 @@
 
         <h4 class="sub-block-title">大型設備（複選）</h4>
         <div class="equipment-grid">
+          <label class="equip-card equip-card-none">
+            <input type="checkbox" name="equip" value="none">
+            <span class="equip-title">無需求</span>
+            <span class="equip-price">以下大型設備都不需要，勾選後其餘選項會停用</span>
+          </label>
           <label class="equip-card">
             <input type="checkbox" name="equip" value="hrv">
             <span class="equip-title">全熱交換器</span>
@@ -774,16 +779,11 @@
             <span class="equip-title">其他</span>
             <span class="equip-price equip-price-tbd">依需求評估</span>
           </label>
-          <label class="equip-card equip-card-none">
-            <input type="checkbox" name="equip" value="none">
-            <span class="equip-title">無需求</span>
-            <span class="equip-price">以上大型設備都不需要</span>
-          </label>
         </div>
 
         <div class="equip-other-wrap" id="equip-other-wrap" hidden>
           <label for="equip-other-input">其他設備需求</label>
-          <input type="text" name="equipOther" id="equip-other-input" placeholder="請簡述需求，例：中央除塵、暖風機、地暖">
+          <input type="text" name="equipOther" id="equip-other-input" maxlength="60" placeholder="請簡述需求（60 字內），例：中央除塵 暖風機 地暖">
           <p class="field-hint">此項與充電樁／Powerwall 價格差異大，<b>不計入本次預估區間</b>，會在結果頁另行標註，現勘時一併評估。</p>
         </div>
 

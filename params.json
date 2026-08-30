@@ -163,7 +163,7 @@
       "condition_none_score": 1,
       "condition_unknown_score": 0,
       "unpriced_equipment": { "per_item": -1, "min_score": -2, "_note": "充電樁/Powerwall、其他 等價格未定項目，每項 -1" },
-      "missing_answers": { "per_item": -1, "min_score": -3, "_note": "非必填題留白、走預設值估算，每 1 項 -1，最低 -3" },
+      "missing_answers": { "range_widen_pct_per_item": 1, "max_widen_pct": 5, "_note": "非必填題留白、走預設值估算：每 1 項讓區間上下各拉寬 1%，最多 5%。不影響信心度等級（2026-08-30 Carol 拍板：區間變寬但不掉等級）" },
       "style": {
         "simple": 1,
         "local": 0,
@@ -173,6 +173,9 @@
         { "max_count": 2,  "score": 0 },
         { "max_count": 999, "score": -1 }
       ],
+      "_equipment_note": "勾『無需求』＝明確回答不需要，比照 C 區無特殊狀況給 +1；完全沒勾＝不確定，給 0",
+      "equipment_none_score": 1,
+      "equipment_unknown_score": 0,
       "young_age_bonus": { "age_below": 15, "score": 1 }
     },
     "tiers": [
