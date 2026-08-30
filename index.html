@@ -432,7 +432,7 @@
 
       <!-- ─── A. 案型與屋齡（v3：案型參數承擔屋齡折扣） ─── -->
       <fieldset class="step active" data-step="1">
-        <legend>A. 案型與屋齡</legend>
+        <legend>A. 案型、設計需求與屋齡</legend>
         <p class="step-hint">不同案型的工程範疇不同，屋齡也會影響工項範圍。</p>
 
         <h4 class="sub-block-title sub-block-first">案型 <span class="req">*</span><span class="req-note">必選 1 項</span></h4>
@@ -462,6 +462,24 @@
             <span class="case-title">透天老屋（25 年+）</span>
             <span class="case-desc">透天 + 老屋疊加，建議現場勘查</span>
           </label>
+        </div>
+
+        <h4 class="sub-block-title">設計需求 <span class="req">*</span><span class="req-note">必選 1 項</span></h4>
+        <div class="form-grid">
+          <div class="field field-full">
+            <label>這次的案子屬於哪一類？</label>
+            <select name="designType" required>
+              <option value="">請選擇</option>
+              <option value="客變(預售屋客變)">客變（預售屋客變）</option>
+              <option value="新成屋規劃">新成屋規劃</option>
+              <option value="老屋翻新改造">老屋翻新改造</option>
+              <option value="自地自建">自地自建</option>
+              <option value="旅宿空間(ex: 民宿、旅館 ...)">旅宿空間（民宿、旅館⋯）</option>
+              <option value="商用空間(ex: 餐廳、髮廊 ...)">商用空間（餐廳、髮廊⋯）</option>
+              <option value="其他">其他</option>
+            </select>
+            <p class="field-hint">選最接近的一項即可；細節可寫在後面的「客戶的設計需求」。</p>
+          </div>
         </div>
 
         <div class="form-grid" style="margin-top:18px">
@@ -843,20 +861,6 @@
             <label>希望入住的時間</label>
             <input type="month" name="moveInMonth">
             <p class="field-hint">完工後可能還要採購家具、軟裝；入住時間可比完工晚 1–2 個月。</p>
-          </div>
-          <div class="field field-full">
-            <label>這次的設計需求屬於哪一類？<span class="req">*</span></label>
-            <select name="designType">
-              <option value="">請選擇</option>
-              <option value="客變(預售屋客變)">客變（預售屋客變）</option>
-              <option value="新成屋規劃">新成屋規劃</option>
-              <option value="老屋翻新改造">老屋翻新改造</option>
-              <option value="自地自建">自地自建</option>
-              <option value="旅宿空間(ex: 民宿、旅館 ...)">旅宿空間（民宿、旅館⋯）</option>
-              <option value="商用空間(ex: 餐廳、髮廊 ...)">商用空間（餐廳、髮廊⋯）</option>
-              <option value="其他">其他</option>
-            </select>
-            <p class="field-hint">選最接近的一項即可，細節可寫在下面。</p>
           </div>
           <div class="field field-full">
             <label>客戶的設計需求</label>

@@ -73,7 +73,7 @@
   // 必填 / 選填對照表 — validateStep 與 submit 共用同一份，避免兩邊各寫一套
   // ────────────────────────────────────────────────
   const STEP_TITLES = {
-    1: 'A. 案型與屋齡',
+    1: 'A. 案型、設計需求與屋齡',
     2: 'B. 物件資訊',
     3: 'C. 屋況勾選',
     4: 'D. 廚衛配置與窗戶',
@@ -89,11 +89,11 @@
   const REQUIRED_FIELDS = [
     { step: 1, name: 'caseType',  label: '案型',        type: 'radio' },
     { step: 1, name: 'age',       label: '屋齡',        type: 'number', min: 0, max: 100, rangeMsg: '請填 0–100 之間的屋齡' },
+    { step: 1, name: 'designType', label: '設計需求', type: 'select' },
     { step: 2, name: 'county',    label: '所在縣市',    type: 'select' },
     { step: 2, name: 'ping',      label: '室內坪數',    type: 'number', min: 1, max: 500, rangeMsg: '請填 1–500 之間的坪數' },
     { step: 2, name: 'rooms',     label: '房數',        type: 'select', min: 1, max: 5,   rangeMsg: '請選 1–5 房' },
     { step: 5, name: 'styleLevel', label: '設計風格層級', type: 'radio' },
-    { step: 7, name: 'designType', label: '設計需求類別', type: 'select' },
     { step: 9, name: 'name',      label: '姓名 / 稱呼', type: 'text' },
     { step: 9, name: 'phone',     label: '聯絡電話',    type: 'text' },
     { step: 9, name: 'email',     label: 'Email',       type: 'text' },
