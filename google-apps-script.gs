@@ -749,6 +749,11 @@ function txt_(row, ctx, key) {
   const v = rawCell_(row, ctx, key);
   if (v === null || v === undefined) return '';
   if (typeof v === 'number') return String(v);   // 避免大數字變 1.2E+11
+  // Sheet 會把「2027-03」這種年月存成 Date 物件；直接 String() 會吐出
+  // 「Mon Mar 01 2027 00:00:00 GMT+0800 (Taiwan Standard Time)」整串寫進 Notion。
+  if (v instanceof Date) {
+    return isNaN(v.getTime()) ? '' : Utilities.formatDate(v, NOTION_SYNC_TZ, 'yyyy-MM');
+  }
   return String(v).trim();
 }
 function isBlankRow_(row) {
