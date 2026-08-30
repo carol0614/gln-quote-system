@@ -69,13 +69,19 @@ h1, h2, h3, h4, h5, h6,
   text-wrap: balance;
 }
 
-/* 2. 段落避免孤字 + CJK 雙音節詞不被拆斷 */
+/* 2. 段落避免孤字 + CJK 雙音節詞不被拆斷
+   2026-08-30：keep-all 於 8/19 修手機裁切時被註解掉，這次改回來。
+   關鍵在搭 overflow-wrap: anywhere 而不是 break-word——
+   break-word 不會縮 min-content，keep-all 的長串中文仍會把 grid/flex 撐爆（就是當初裁切的原因）；
+   anywhere 會一併縮 min-content，才真正擋得住溢出。
+   兩行都留：舊瀏覽器（iOS < 15.4）看不懂 anywhere 會忽略第二行、退回 break-word。 */
 p, li, dd, .field-hint, .step-hint,
 .callout-lead, .callout-foot, .resource-card p {
   text-wrap: pretty;
-  /*word-break: keep-all;*/       /* 禁止 CJK mid-word 斷行 */
-  overflow-wrap: break-word;  /* 超長英文/URL 允許斷 */
-  line-break: normal;         /* 嚴守 CJK 標點換行規則 */
+  word-break: keep-all;       /* 禁止 CJK mid-word 斷行 */
+  overflow-wrap: break-word;  /* fallback：舊瀏覽器 */
+  overflow-wrap: anywhere;    /* 超長英文/URL/無標點長串中文才允許斷 */
+  line-break: strict;         /* 嚴守 CJK 標點換行規則 */
 }
 
 /* 3. 工具類：禁止換行（用於價格 + 單位、品牌名稱、數字組合）*/
@@ -414,6 +420,21 @@ textarea { resize: vertical; min-height: 60px; }
   flex-direction: row; flex-wrap: wrap;
 }
 .checklist-tags label { flex: 0 0 calc(50% - 0.5rem); }
+
+/* 互斥選項「無特殊狀況」— 與上方四項用分隔線區隔 */
+.checklist-none {
+  margin-top: 6px;
+  padding-top: 14px !important;
+  border-top: 1px dashed var(--color-line) !important;
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+}
+/* 被互斥選項鎖住的項目 */
+.checklist label.is-disabled,
+.equip-card.is-disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+  pointer-events: none;
+}
 
 /* Radio row */
 .radio-row { display: flex; gap: var(--space-3); padding: 6px 0; }
@@ -1431,6 +1452,52 @@ textarea { resize: vertical; min-height: 60px; }
   padding-bottom: 6px;
   border-bottom: 1px solid #E7E2D8;
 }
+/* 區塊開頭的小標，不需要跟上方 step-hint 拉開太多 */
+.sub-block-first { margin-top: var(--space-2); }
+
+/* 必選 radio 群組的標示（＊必選）*/
+.req-note {
+  margin-left: 8px;
+  font-family: var(--font-serif);
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--color-accent);
+  letter-spacing: 0.3px;
+}
+
+/* ──────────────────────────────────────────────────
+   擋頁提示條 — 講出「哪一區 → 哪一題」，插在該題正上方
+   ────────────────────────────────────────────────── */
+.step-error {
+  grid-column: 1 / -1;          /* 落在 .form-grid 裡也要佔滿整列 */
+  margin: 0 0 10px;
+  padding: 11px 14px;
+  background: #F8EFE5;
+  border: 1px solid #E4C3AB;
+  border-left: 4px solid #C67D5A;
+  border-radius: 8px;
+  color: #8A4B28;
+  font-size: 0.9rem;
+  line-height: 1.6;
+  text-wrap: pretty;
+  word-break: keep-all;
+}
+.step-error b { color: #7A3F1F; font-weight: 600; }
+
+/* 未填欄位高亮 */
+.has-error input,
+.has-error select,
+.has-error textarea {
+  border-color: #C67D5A;
+  box-shadow: 0 0 0 3px rgba(198, 125, 90, 0.14);
+}
+.case-type-grid.has-error,
+.style-level-grid.has-error,
+.consent-block.has-error {
+  outline: 2px solid #C67D5A;
+  outline-offset: 4px;
+  border-radius: 8px;
+}
 
 /* 案型卡片 */
 .case-type-grid {
@@ -1586,6 +1653,35 @@ textarea { resize: vertical; min-height: 60px; }
   font-size: 0.8rem;
   color: #8E877D;
 }
+/* 價格未定的設備（充電樁／Powerwall、其他）*/
+.equip-price-tbd { color: var(--color-accent); }
+
+/* 互斥選項「無需求」— 置於清單最前、佔滿整列，用虛線與下方選項區隔 */
+.equip-card-none {
+  grid-column: 1 / -1;
+  background: #F3F1ED;
+  border-style: dashed;
+  margin-bottom: 4px;
+}
+
+/* 「其他」展開的補充說明欄 */
+.equip-other-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 14px 16px;
+  background: #FAF6EE;
+  border: 1px solid #E7E2D8;
+  border-left: 3px solid var(--color-accent);
+  border-radius: 8px;
+}
+.equip-other-wrap[hidden] { display: none; }
+.equip-other-wrap label {
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--color-ink-soft);
+}
 
 /* 信心度組成 */
 .result-conf-meta {
@@ -1680,6 +1776,26 @@ textarea { resize: vertical; min-height: 60px; }
   color: #8E877D;
   margin: 6px 0 0;
 }
+/* 價格未定設備的註記（不計入區間）*/
+.cat-note {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  background: #F8EFE5;
+  border-left: 3px solid var(--color-accent);
+  border-radius: 4px;
+  font-size: 0.8rem;
+  line-height: 1.65;
+  color: #7A5B41;
+  text-wrap: pretty;
+  word-break: keep-all;
+}
+.cat-note b { color: #6B4526; font-weight: 600; }
+.cat-bar-noteonly { background: #F6F2EA; }
+.cat-amount-tbd {
+  font-family: var(--font-serif);
+  font-size: 0.85rem;
+  color: var(--color-accent);
+}
 
 /* Callout 通用樣式 */
 .result-callout {
@@ -1705,6 +1821,24 @@ textarea { resize: vertical; min-height: 60px; }
   border-left-color: #A87D5A;
   background: #FAF5EE;
 }
+/* 未填題目備註區（已用預設值估算）*/
+.callout-missing {
+  border-left-color: #C67D5A;
+  background: #F8EFE5;
+}
+.missing-list {
+  margin: 8px 0 12px;
+  padding-left: 20px;
+  list-style: disc;
+}
+.missing-list li {
+  font-size: 0.88rem;
+  line-height: 1.75;
+  color: #5C4A37;
+  text-wrap: pretty;
+  word-break: keep-all;
+}
+.missing-list b { color: #3A332B; font-weight: 600; }
 .callout-head {
   display: flex;
   align-items: center;

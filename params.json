@@ -42,12 +42,13 @@
   },
 
   "condition_adjustment": {
-    "description": "屋況加成（可複選，受 cap 限制）",
+    "description": "屋況加成（可複選，受 cap 限制）；none = 互斥選項『無特殊狀況』，加成 0 但信心度拿最高檔",
     "options": [
       { "key": "leak",              "label": "漏水修繕",     "adjustment_pct": 8 },
       { "key": "partial_demolish",  "label": "打部分隔間",   "adjustment_pct": 8 },
       { "key": "full_demolish",     "label": "全室打除",     "adjustment_pct": 12 },
-      { "key": "structural",        "label": "結構補強",     "adjustment_pct": 10 }
+      { "key": "structural",        "label": "結構補強",     "adjustment_pct": 10 },
+      { "key": "none",              "label": "無特殊狀況",   "adjustment_pct": 0, "exclusive": true }
     ],
     "cap_pct": 40
   },
@@ -68,7 +69,7 @@
   },
 
   "large_equipment": {
-    "description": "大型設備（複選 checkbox，預設全 N，僅計勾選項目）",
+    "description": "大型設備（複選 checkbox，預設全 N，僅計勾選項目）。quote_on_request = 價格不固定，計 0 元、結果頁列註記、信心度 -1；none = 互斥選項『無需求』",
     "options": [
       { "key": "hrv",                      "label": "全熱交換器",     "apartment_10k": 10, "townhouse_10k": null, "note": "透天不建議" },
       { "key": "water_filter",             "label": "全屋淨水",       "apartment_10k": 6,  "townhouse_10k": 8 },
@@ -76,7 +77,10 @@
       { "key": "dehumidifier",             "label": "全棟除濕",       "apartment_10k_per_unit": 4, "townhouse_10k_per_unit": 4, "unit_basis_apartment": "rooms_plus_one", "unit_basis_townhouse": "floors", "note": "大樓依房數+1；透天依樓層數" },
       { "key": "heat_pump",                "label": "熱泵熱水器",     "apartment_10k": 8,  "townhouse_10k": 10 },
       { "key": "electric_heater_upgrade",  "label": "電熱水器升級",   "apartment_10k": 3,  "townhouse_10k": 3 },
-      { "key": "solar",                    "label": "太陽能系統",     "apartment_10k": null, "townhouse_10k": 30, "note": "主要透天用" }
+      { "key": "solar",                    "label": "太陽能系統",     "apartment_10k": null, "townhouse_10k": 30, "note": "主要透天用" },
+      { "key": "ev_powerwall",             "label": "充電樁或 Tesla Powerwall（依預算）", "apartment_10k": null, "townhouse_10k": null, "quote_on_request": true, "note": "依實際規格與預算另行評估，未計入本次區間" },
+      { "key": "other",                    "label": "其他",           "apartment_10k": null, "townhouse_10k": null, "quote_on_request": true, "note": "依您填寫的需求內容另行評估，未計入本次區間" },
+      { "key": "none",                     "label": "無需求",         "apartment_10k": 0,    "townhouse_10k": 0,    "exclusive": true, "note": "明確表示不需要大型設備，金額 0" }
     ]
   },
 
@@ -155,6 +159,11 @@
         { "max_count": 3,  "score": 0 },
         { "max_count": 999, "score": -2 }
       ],
+      "_condition_note": "勾『無特殊狀況』＝明確回答沒問題，拿最高檔 +1；完全沒勾＝不確定，只給 0",
+      "condition_none_score": 1,
+      "condition_unknown_score": 0,
+      "unpriced_equipment": { "per_item": -1, "min_score": -2, "_note": "充電樁/Powerwall、其他 等價格未定項目，每項 -1" },
+      "missing_answers": { "range_widen_pct_per_item": 1, "max_widen_pct": 5, "_note": "非必填題留白、走預設值估算：每 1 項讓區間上下各拉寬 1%，最多 5%。不影響信心度等級（2026-08-30 Carol 拍板：區間變寬但不掉等級）" },
       "style": {
         "simple": 1,
         "local": 0,
@@ -164,6 +173,9 @@
         { "max_count": 2,  "score": 0 },
         { "max_count": 999, "score": -1 }
       ],
+      "_equipment_note": "勾『無需求』＝明確回答不需要，比照 C 區無特殊狀況給 +1；完全沒勾＝不確定，給 0",
+      "equipment_none_score": 1,
+      "equipment_unknown_score": 0,
       "young_age_bonus": { "age_below": 15, "score": 1 }
     },
     "tiers": [

@@ -54,51 +54,197 @@
     progressLabel.textContent = `第 ${currentStep} / ${totalSteps} 區塊`;
   }
 
-  function showStep(n) {
+  // skipScroll = true：由送出時「跳回未填區塊」呼叫，改由 showFieldError 捲到該題，
+  // 避免兩個 smooth scroll 互相打架。
+  function showStep(n, skipScroll) {
     steps.forEach(s => s.classList.remove('active'));
     const target = fullForm.querySelector(`.step[data-step="${n}"]`);
     if (target) {
       target.classList.add('active');
       currentStep = n;
       updateProgress();
-      document.getElementById('mode-full').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (!skipScroll) {
+        document.getElementById('mode-full').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
     }
   }
 
-  function validateStep(n) {
-    const step = fullForm.querySelector(`.step[data-step="${n}"]`);
-    if (!step) return true;
+  // ────────────────────────────────────────────────
+  // 必填 / 選填對照表 — validateStep 與 submit 共用同一份，避免兩邊各寫一套
+  // ────────────────────────────────────────────────
+  const STEP_TITLES = {
+    1: 'A. 案型與屋齡',
+    2: 'B. 物件資訊',
+    3: 'C. 屋況勾選',
+    4: 'D. 廚衛配置與窗戶',
+    5: 'E. 設計風格層級',
+    6: 'F. 設備配備',
+    7: 'G. 預算、時程與設計需求',
+    8: 'H. 居住需求與服務範圍',
+    9: 'I. 您的基本資料'
+  };
 
-    // radio：name 相同的群組，至少一個 checked
-    const radioGroups = new Set();
-    step.querySelectorAll('input[type="radio"][required]').forEach(r => radioGroups.add(r.name));
-    for (const name of radioGroups) {
-      const checked = step.querySelector(`input[name="${name}"]:checked`);
-      if (!checked) {
-        const first = step.querySelector(`input[name="${name}"]`);
-        if (first) {
-          first.focus();
-          const card = first.closest('.case-card, .style-card');
-          if (card) {
-            card.style.boxShadow = '0 0 0 2px #C67D5A';
-            setTimeout(() => { card.style.boxShadow = ''; }, 2000);
-          }
+  // 真必填＝少了就算不出預算分配（或法遵必要）。順序＝檢查順序。
+  // min / max：表單掛了 novalidate，瀏覽器不會擋，範圍一律由這裡把關。
+  const REQUIRED_FIELDS = [
+    { step: 1, name: 'caseType',  label: '案型',        type: 'radio' },
+    { step: 1, name: 'age',       label: '屋齡',        type: 'number', min: 0, max: 100, rangeMsg: '請填 0–100 之間的屋齡' },
+    { step: 2, name: 'county',    label: '所在縣市',    type: 'select' },
+    { step: 2, name: 'ping',      label: '室內坪數',    type: 'number', min: 1, max: 500, rangeMsg: '請填 1–500 之間的坪數' },
+    { step: 2, name: 'rooms',     label: '房數',        type: 'select', min: 1, max: 5,   rangeMsg: '請選 1–5 房' },
+    { step: 5, name: 'styleLevel', label: '設計風格層級', type: 'radio' },
+    { step: 9, name: 'name',      label: '姓名 / 稱呼', type: 'text' },
+    { step: 9, name: 'phone',     label: '聯絡電話',    type: 'text' },
+    { step: 9, name: 'email',     label: 'Email',       type: 'text' },
+    { step: 9, name: 'consent1',  label: '同意 GLN 聯繫以提供預算建議服務', type: 'checkbox' },
+    { step: 9, name: 'consent2',  label: '了解此預算建議為初步參考',        type: 'checkbox' }
+  ];
+
+  // 選填但會進計算的題目：留白＝未回答，走 fallback 並降信心度、結果頁列備註。
+  // 注意：填 0 ＝ 已回答（不列入未填清單），只有「完全留白」才算未填。
+  // trackMissing: false ＝ 只做範圍檢查、不列入未填清單（有合理預設值、留著不吵使用者）。
+  const OPTIONAL_TRACKED = [
+    { step: 1, name: 'floors',         label: '樓層數（透天用）', type: 'number', min: 1, max: 5,  rangeMsg: '請填 1–5 之間的樓層數', trackMissing: false },
+    { step: 1, name: 'lastReno',       label: '最近一次裝修',   type: 'number', min: 0, max: 100, rangeMsg: '請填 0–100 之間的年數', trackMissing: false },
+    { step: 2, name: 'balconies',      label: '陽台數',         type: 'number', min: 0, max: 20,  rangeMsg: '請填 0–20 之間的陽台數', trackMissing: false },
+    { step: 4, name: 'bathRenovate',   label: '翻新既有廁所數', type: 'number', min: 0, max: 10, rangeMsg: '請填 0–10 之間的數量', defaultLabel: '2 間' },
+    { step: 4, name: 'bathNew',        label: '新增廁所數',     type: 'number', min: 0, max: 10, rangeMsg: '請填 0–10 之間的數量', defaultLabel: '0 間' },
+    { step: 4, name: 'kitchen',        label: '廚房翻新？',     type: 'radio',  defaultLabel: '是（翻新）' },
+    { step: 4, name: 'regularWindows', label: '一般窗扇數',     type: 'number', min: 0, max: 50, rangeMsg: '請填 0–50 之間的扇數', defaultLabel: '0 扇' },
+    { step: 4, name: 'balconyWindows', label: '落地窗扇數',     type: 'number', min: 0, max: 20, rangeMsg: '請填 0–20 之間的扇數', defaultLabel: '0 扇' }
+  ];
+
+  // 驗證用的合併清單：必填在前、選填在後，同一區塊內維持宣告順序（sort 是穩定的）。
+  const VALIDATED_FIELDS = REQUIRED_FIELDS.map(d => ({ ...d, required: true }))
+    .concat(OPTIONAL_TRACKED.map(d => ({ ...d, required: false })))
+    .sort((a, b) => a.step - b.step);
+
+  // ────────────────────────────────────────────────
+  // 取值 / 判空
+  // 一律用 trim() === '' 判空，絕不用 falsy——否則屋齡 0、廁所數 0 會被誤判為未填。
+  // ────────────────────────────────────────────────
+  function rawValue(name) {
+    const radios = fullForm.querySelectorAll(`input[type="radio"][name="${name}"]`);
+    if (radios.length) {
+      const checked = fullForm.querySelector(`input[type="radio"][name="${name}"]:checked`);
+      return checked ? checked.value : '';
+    }
+    const el = fullForm.elements[name];
+    if (!el) return '';
+    if (el.type === 'checkbox') return el.checked ? (el.value || 'on') : '';
+    return el.value == null ? '' : String(el.value);
+  }
+
+  function isAnswered(name) {
+    return rawValue(name).trim() !== '';
+  }
+
+  // 數字欄位：已回答且可解析才回數字，否則回 null（讓呼叫端決定 fallback）
+  function numOrNull(name) {
+    const raw = rawValue(name).trim();
+    if (raw === '') return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  // 找到該欄位在畫面上的錯誤提示錨點（提示條插在它前面）
+  function anchorFor(desc) {
+    const el = fullForm.querySelector(`[name="${desc.name}"]`);
+    if (!el) return null;
+    return el.closest('.field') ||
+           el.closest('.consent-block') ||
+           el.closest('.case-type-grid') ||
+           el.closest('.style-level-grid') ||
+           el;
+  }
+
+  // ────────────────────────────────────────────────
+  // 擋頁提示 — 沿用 #C67D5A 暖陶色系，插在該題正上方，捲動 + 聚焦 + 高亮
+  // ────────────────────────────────────────────────
+  function clearStepErrors() {
+    fullForm.querySelectorAll('.step-error').forEach(el => el.remove());
+    fullForm.querySelectorAll('.has-error').forEach(el => el.classList.remove('has-error'));
+  }
+
+  function showFieldError(problem) {
+    const desc = problem.desc;
+    clearStepErrors();
+    const anchor = anchorFor(desc);
+    if (!anchor) return;
+
+    const section = STEP_TITLES[desc.step] || '';
+    const bar = document.createElement('p');
+    bar.className = 'step-error';
+    bar.setAttribute('role', 'alert');
+    bar.innerHTML = (problem.kind === 'range')
+      ? `⚠️ 填寫有誤：<b>${section}</b> → <b>${desc.label}</b>：${desc.rangeMsg || '數值超出可接受範圍'}`
+      : `⚠️ 未填寫完畢：<b>${section}</b> → <b>${desc.label}</b>（必填）`;
+    anchor.parentNode.insertBefore(bar, anchor);
+    anchor.classList.add('has-error');
+
+    const field = fullForm.querySelector(`[name="${desc.name}"]`);
+    if (field) {
+      try { field.focus({ preventScroll: true }); } catch (e) { /* 舊瀏覽器忽略 */ }
+    }
+    bar.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+    // 使用者改到「沒問題」才把提示收掉——只填了但仍超出範圍時要繼續留著
+    const inputs = fullForm.querySelectorAll(`[name="${desc.name}"]`);
+    inputs.forEach(inp => {
+      const off = () => {
+        if (!problemOf(desc)) {
+          bar.remove();
+          anchor.classList.remove('has-error');
+          inputs.forEach(i => {
+            i.removeEventListener('change', off);
+            i.removeEventListener('input', off);
+          });
         }
-        return false;
-      }
-    }
+      };
+      inp.addEventListener('change', off);
+      inp.addEventListener('input', off);
+    });
+  }
 
-    // 其他必填
-    const requiredFields = step.querySelectorAll('[required]:not([type="radio"])');
-    for (const field of requiredFields) {
-      if (!field.value) {
-        field.focus();
-        field.style.borderColor = '#C67D5A';
-        setTimeout(() => { field.style.borderColor = ''; }, 2000);
-        return false;
-      }
+  // 檢查單一欄位。回傳 { desc, kind:'missing'|'range' }，沒問題回 null。
+  // 一律走 isAnswered / numOrNull（trim 判空），不用 falsy——否則坪數 0、屋齡 0 會被誤判。
+  function problemOf(desc) {
+    if (!isAnswered(desc.name)) {
+      return desc.required ? { desc, kind: 'missing' } : null;
     }
-    return true;
+    if (desc.min != null || desc.max != null) {
+      const n = numOrNull(desc.name);
+      if (n == null) return { desc, kind: 'range' };                 // 填了但不是數字
+      if (desc.min != null && n < desc.min) return { desc, kind: 'range' };
+      if (desc.max != null && n > desc.max) return { desc, kind: 'range' };
+    }
+    return null;
+  }
+
+  // 回傳該區第一個有問題的欄位；全部 OK 回 null
+  function firstProblemIn(n) {
+    for (const desc of VALIDATED_FIELDS) {
+      if (desc.step !== n) continue;
+      const p = problemOf(desc);
+      if (p) return p;
+    }
+    return null;
+  }
+
+  // 全表掃描（送出時用）
+  function firstProblemAll() {
+    for (const desc of VALIDATED_FIELDS) {
+      const p = problemOf(desc);
+      if (p) return p;
+    }
+    return null;
+  }
+
+  function validateStep(n) {
+    const problem = firstProblemIn(n);
+    if (!problem) { clearStepErrors(); return true; }
+    showFieldError(problem);
+    return false;
   }
 
   fullForm.querySelectorAll('.btn-next').forEach(btn => {
@@ -109,13 +255,77 @@
   });
   fullForm.querySelectorAll('.btn-prev').forEach(btn => {
     btn.addEventListener('click', () => {
+      clearStepErrors();
       if (currentStep > 1) showStep(currentStep - 1);
     });
   });
 
   // ────────────────────────────────────────────────
+  // Enter 鍵：全表單唯一的 submit 鈕在第 9 區，HTML implicit submission 會直接打到它，
+  // 客戶在 B 區按 Enter（或手機鍵盤的「送出／Go」）就會被彈到第 5 區、無聲跳過 C/D。
+  // 非第 9 區時一律改成「下一步」語意；textarea 要能正常換行。
+  // ────────────────────────────────────────────────
+  fullForm.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    if (e.target.tagName === 'TEXTAREA') return;
+    if (currentStep === 9) return;
+    e.preventDefault();
+    if (validateStep(currentStep) && currentStep < totalSteps) showStep(currentStep + 1);
+  });
+
+  // ────────────────────────────────────────────────
+  // 互斥選項：C 區「無特殊狀況」／F 區「無需求」
+  // 勾了互斥項 → 其餘同組取消 + disable；取消 → 全部恢復
+  // ────────────────────────────────────────────────
+  function wireExclusiveCheckbox(groupName, exclusiveValue) {
+    const all = Array.from(fullForm.querySelectorAll(`input[type="checkbox"][name="${groupName}"]`));
+    const exclusive = all.find(c => c.value === exclusiveValue);
+    if (!exclusive) return;
+    const others = all.filter(c => c !== exclusive);
+
+    function sync() {
+      const lock = exclusive.checked;
+      others.forEach(c => {
+        if (lock) c.checked = false;
+        c.disabled = lock;
+        const card = c.closest('.equip-card, label');
+        if (card) card.classList.toggle('is-disabled', lock);
+      });
+    }
+
+    exclusive.addEventListener('change', () => { sync(); syncEquipOther(); });
+    // 勾任一其他項時，互斥項自動取消（防止兩邊同時成立）
+    others.forEach(c => c.addEventListener('change', () => {
+      if (c.checked && exclusive.checked) { exclusive.checked = false; sync(); }
+    }));
+    sync();
+  }
+
+  // F 區「其他」→ 展開文字輸入框
+  const equipOtherWrap = document.getElementById('equip-other-wrap');
+  const equipOtherInput = document.getElementById('equip-other-input');
+  function syncEquipOther() {
+    if (!equipOtherWrap) return;
+    const other = fullForm.querySelector('input[name="equip"][value="other"]');
+    const on = !!(other && other.checked && !other.disabled);
+    equipOtherWrap.hidden = !on;
+    if (!on && equipOtherInput) equipOtherInput.value = '';
+  }
+  fullForm.querySelectorAll('input[name="equip"]').forEach(c =>
+    c.addEventListener('change', syncEquipOther));
+
+  wireExclusiveCheckbox('cond', 'none');
+  wireExclusiveCheckbox('equip', 'none');
+  syncEquipOther();
+
+  // ────────────────────────────────────────────────
   // 廚衛自動鎖定（v3：屋齡 < 15 強制 N；新成屋一律 N）
   // ────────────────────────────────────────────────
+  // 鎖定期間先把使用者原本的答案收起來，解鎖時原樣還他。
+  // 沒有這段的話：使用者先點新成屋（系統強制「否」）、再改回老屋，
+  // 廚房會被悄悄留成「否」，少算 27–45 萬，而且不會出現在未填清單裡。
+  let kitchenForcedByLock = false;
+  let kitchenPreLockValue = '';
   function autoLockKitchenByAge() {
     const caseType = fullForm.querySelector('input[name="caseType"]:checked')?.value;
     const age = parseInt(fullForm.age.value, 10);
@@ -124,10 +334,20 @@
     if (!kitchenYes || !kitchenNo) return;
     const forceN = caseType === 'new_house' || (Number.isFinite(age) && age < 15);
     if (forceN) {
+      if (!kitchenForcedByLock) {
+        kitchenPreLockValue = rawValue('kitchen'); // '' ＝ 使用者尚未作答
+        kitchenForcedByLock = true;
+      }
       kitchenNo.checked = true;
       kitchenYes.disabled = true;
     } else {
       kitchenYes.disabled = false;
+      if (kitchenForcedByLock) {
+        kitchenYes.checked = kitchenPreLockValue === 'yes';
+        kitchenNo.checked  = kitchenPreLockValue === 'no';
+        kitchenForcedByLock = false;
+        kitchenPreLockValue = '';
+      }
     }
   }
   fullForm.querySelectorAll('input[name="caseType"]').forEach(r =>
@@ -218,6 +438,26 @@
 
     const val = (name) => (f.elements[name] ? f.elements[name].value : '');
 
+    // ─── 未填題目盤點 ───
+    // 只要 OPTIONAL_TRACKED 的題目留白就記一筆；填 0 不算未填（numOrNull / isAnswered 都用
+    // trim() === '' 判空，不用 falsy）。這份清單同時餵給：結果頁備註區、信心度 missing_answers。
+    const missingAnswers = OPTIONAL_TRACKED
+      .filter(d => d.trackMissing !== false && !isAnswered(d.name))
+      .map(d => ({
+        step: d.step,
+        section: STEP_TITLES[d.step] || '',
+        label: d.label,
+        defaultLabel: d.defaultLabel
+      }));
+
+    // 選填欄位取值：null（＝留白）才走預設值，0 一律尊重使用者填的 0
+    const roomsVal   = numOrNull('rooms');
+    const bathRenoV  = numOrNull('bathRenovate');
+    const bathNewV   = numOrNull('bathNew');
+    const regWinV    = numOrNull('regularWindows');
+    const balWinV    = numOrNull('balconyWindows');
+    const kitchenRaw = rawValue('kitchen');
+
     return {
       caseType,
       age,
@@ -225,17 +465,20 @@
       county: f.county.value,
       conditions,
       style: f.querySelector('input[name="styleLevel"]:checked')?.value || 'local',
-      rooms: parseInt(f.rooms.value, 10) || 3,
-      floors: parseInt(f.floors.value, 10) || 2,
+      rooms: roomsVal == null ? 3 : roomsVal,
+      floors: numOrNull('floors') == null ? 2 : numOrNull('floors'),
       balconies: parseInt(val('balconies'), 10) || 0,
-      hasKitchen: f.querySelector('input[name="kitchen"]:checked')?.value === 'yes',
-      bathroomsRenovate: parseInt(f.bathRenovate.value, 10) || 0,
-      bathroomsNew: parseInt(f.bathNew.value, 10) || 0,
-      regularWindows: parseInt(f.regularWindows.value, 10) || 0,
-      balconyWindows: parseInt(f.balconyWindows.value, 10) || 0,
+      // 未選＝未回答，預設「是（翻新）」，與改版前的預設勾選一致
+      hasKitchen: kitchenRaw === '' ? true : kitchenRaw === 'yes',
+      bathroomsRenovate: bathRenoV == null ? 2 : bathRenoV,
+      bathroomsNew: bathNewV == null ? 0 : bathNewV,
+      regularWindows: regWinV == null ? 0 : regWinV,
+      balconyWindows: balWinV == null ? 0 : balWinV,
       largeEquipment,
       smartHome: f.querySelector('input[name="smartHome"]:checked')?.value || 'none',
+      missingAnswers,
       meta: {
+        equipOther: val('equipOther'),
         name: f.name.value,
         phone: f.phone.value,
         email: f.email.value,
@@ -305,6 +548,13 @@
 
   function fmt(n) { return Number(n).toLocaleString('zh-TW'); }
 
+  // 使用者自由輸入的文字會進 innerHTML，一律先跳脫
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+  }
+
   // 7 大類 metadata（廚房+衛浴已合併為廚衛設備）
   const CAT_META = {
     '基礎工程': { icon: '🧱', desc: '拆除／泥作／水電／防水／磁磚／鋁窗', diff: '屋齡愈大、漏水壁癌、管線重拉差異最大' },
@@ -337,11 +587,39 @@
       console.warn('[GLN] LEAD_ENDPOINT 未設定，跳過資料回傳。');
       return Promise.resolve({ skipped: true });
     }
+    // ─── GAS 相容：不新增欄位 ───
+    // google-apps-script.gs 的 HEADERS 是固定 46 欄，加欄位需要 Carol 重新部署 Apps Script，
+    // 所以這裡把新資料併進「既有欄位」：
+    //   ① equipOther 文字 → 併入 largeEquipment 陣列（GAS 端 join('、') 會落在原本那一格）
+    //   ② 未填題清單     → 併入 meta.notes（原「其他補充」欄）
+    // 兩者都只影響送出的 payload，不動用來計算的 inputs。
+    const meta = inputs.meta || {};
+    const largeEquipmentOut = (inputs.largeEquipment || []).slice();
+    // GAS 端用 join('、') 寫成一格，所以「、」和「,」必須先換掉，
+    // 否則客戶打「中央除塵、暖風機、地暖」會在 Sheet 變成 3 個獨立設備。
+    const equipOtherClean = String(meta.equipOther || '')
+      .replace(/[、,\n\r]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 60);
+    if (equipOtherClean) {
+      largeEquipmentOut.push(`其他：${equipOtherClean}`);
+    }
+    const missingList = inputs.missingAnswers || [];
+    const missingNote = missingList.length
+      ? `［未填題目（已用預設值估算）］${missingList.map(m => `${m.section} → ${m.label}：以${/^[0-9]/.test(m.defaultLabel) ? ' ' + m.defaultLabel + ' ' : '「' + m.defaultLabel + '」'}估算`).join('；')}`
+      : '';
+    const notesOut = [meta.notes, missingNote].filter(s => s && String(s).trim()).join('\n');
+
     const payload = {
       submittedAt: new Date().toISOString(),
       source: 'gln-quote-web',
       version: 'v3.3',
-      inputs,
+      inputs: {
+        ...inputs,
+        largeEquipment: largeEquipmentOut,
+        meta: { ...meta, notes: notesOut }
+      },
       result: {
         clientRange: result.clientRange,
         total: result.total,
@@ -378,6 +656,15 @@
     const isTownhouse = inputs.caseType === 'townhouse_mid' || inputs.caseType === 'townhouse_old';
     const measureFeeLabel = (inputs.ping >= 45 || isTownhouse) ? '20,000 元' : '10,000 元';
 
+    // ─── 價格未定設備註記（充電樁 / Powerwall、其他）───
+    // 這些項目金額計 0、不進區間，只在「大型設備」區塊列一行說明，避免亂報。
+    const equipNotes = result.largeEquipmentNotes || [];
+    const equipNoteHtml = equipNotes.map(n => {
+      const extra = (n.key === 'other' && meta.equipOther && meta.equipOther.trim())
+        ? `（${escapeHtml(meta.equipOther.trim())}）` : '';
+      return `<p class="cat-note">📌 <b>${n.label}${extra}</b>：${n.note}。</p>`;
+    }).join('');
+
     // ─── 7 大類視覺化分區（廚衛已合併）───
     const cat = mergeKitchenBath(result.categoryBreakdown);
     const catEntries = Object.entries(cat).filter(([k, v]) => v > 0);
@@ -387,6 +674,7 @@
       const m = CAT_META[k] || { icon: '·', desc: '', diff: '' };
       const widthPct = Math.max(2, Math.round(v / maxCat * 100));
       const pct = Math.round(v / catTotal * 100);
+      const note = (k === '大型設備') ? equipNoteHtml : '';
       return `
         <div class="cat-bar">
           <div class="cat-bar-head">
@@ -396,8 +684,46 @@
           </div>
           <div class="cat-bar-track"><div class="cat-bar-fill" style="width:${widthPct}%"></div></div>
           <p class="cat-desc">${m.desc}</p>
+          ${note}
         </div>`;
     }).join('');
+
+    // 若「大型設備」金額為 0（只勾了價格未定項目），上面那根長條不會出現，
+    // 註記就會跟著消失 → 另外補一個純註記卡，確保使用者一定看得到。
+    const hasEquipBar = catEntries.some(([k]) => k === '大型設備');
+    const equipNoteStandalone = (!hasEquipBar && equipNoteHtml) ? `
+      <div class="cat-bar cat-bar-noteonly">
+        <div class="cat-bar-head">
+          <span class="cat-icon">⚙️</span>
+          <span class="cat-name">大型設備</span>
+          <span class="cat-amount cat-amount-tbd">依預算評估</span>
+        </div>
+        ${equipNoteHtml}
+      </div>` : '';
+
+    // ─── 未填題目備註（已用預設值估算）───
+    const missingList = inputs.missingAnswers || [];
+    let missingBlock = '';
+    if (missingList.length) {
+      // 中英數混排才留半寬空格 + nowrap 鎖住「數字 + 單位」；純中文標籤用「」包，不留空格
+      const rows = missingList.map(m => {
+        const d = /^[0-9]/.test(m.defaultLabel)
+          ? `以 <span class="nowrap">${m.defaultLabel}</span>估算`
+          : `以「${m.defaultLabel}」估算`;
+        return `<li><b>${m.section}</b> → ${m.label}：未填，${d}</li>`;
+      }).join('');
+      missingBlock = `
+        <div class="result-callout callout-missing">
+          <div class="callout-head">
+            <span class="callout-icon">⚠️</span>
+            <h3>以下項目未填寫，已用預設值估算</h3>
+          </div>
+          <p class="callout-lead">預算分配仍完整算出，但這 <span class="nowrap">${missingList.length} 項</span>是我們替您假設的：</p>
+          <ul class="missing-list">${rows}</ul>
+          <p class="callout-foot">💡 因此本次<b>信心度已下調</b>，區間會拉寬；實際金額以現勘為準。回到對應區塊補填，可讓區間更準確。</p>
+        </div>
+      `;
+    }
 
     // ─── 30 年+ 屋齡基本三項建議（除非近 10 年內已更新）───
     let oldHouseBlock = '';
@@ -461,6 +787,10 @@
 
     // ─── 信心度 reasons ───
     const reasonHtml = (conf.reasons || []).map(r => {
+      // 未填題數不影響等級，只拉寬區間 → 顯示「區間 ±N%」而不是分數，避免看起來像被扣分
+      if (r.widenPct) {
+        return `<li class="reason bad"><span class="reason-factor">${r.factor}</span><span class="reason-detail">${r.detail}</span><span class="reason-score nowrap">區間 ±${r.widenPct}%</span></li>`;
+      }
       const sign = r.score > 0 ? '+' : '';
       const cls = r.score > 0 ? 'good' : (r.score < 0 ? 'bad' : '');
       return `<li class="reason ${cls}"><span class="reason-factor">${r.factor}</span><span class="reason-detail">${r.detail}</span><span class="reason-score">${sign}${r.score}</span></li>`;
@@ -478,8 +808,9 @@
       <p class="result-eyebrow">Your Estimated Range</p>
       <h2 class="result-range">NT$ ${fmt(result.clientRange[0])} – ${fmt(result.clientRange[1])} 萬</h2>
       <p class="result-confidence">${conf.label}　·　${conf.strategy}</p>
-      <p class="result-conf-meta">區間寬度 ${conf.lowerPct}% / +${conf.upperPct}%　·　信心分 ${conf.score >= 0 ? '+' : ''}${conf.score}　·　依您填的 5 項條件動態計算</p>
+      <p class="result-conf-meta">區間寬度 ${conf.lowerPct}% / +${conf.upperPct}%　·　信心分 ${conf.score >= 0 ? '+' : ''}${conf.score}　·　依您填的 <span class="nowrap">${(conf.reasons || []).length} 項</span>條件動態計算</p>
 
+      ${missingBlock}
       ${oldHouseBlock}
       ${budgetBlock}
       ${glvBlock}
@@ -498,7 +829,7 @@
       <div class="result-section">
         <h4>預算分配（依 8 大類）</h4>
         <p class="section-sub">每根長條的相對長度＝該類佔比；右側為金額（萬）。</p>
-        <div class="cat-bars">${catVizHtml}</div>
+        <div class="cat-bars">${catVizHtml}${equipNoteStandalone}</div>
       </div>
 
       <!-- ④ 費用組成 -->
@@ -575,7 +906,7 @@
         <p class="result-line-eyebrow">🎁 LINE 好友限定</p>
         <p class="result-line-title">${meta.lineId ? '預約專人諮詢領取限定資源' : '預約專人諮詢，領取限定資源'}</p>
         <p class="result-line-sub">${meta.lineId
-          ? `已收到您的 LINE ID <strong>${meta.lineId}</strong>，專人聯絡時將同步推送：`
+          ? `已收到您的 LINE ID <strong>${escapeHtml(meta.lineId)}</strong>，專人聯絡時將同步推送：`
           : '請告知您的 LINE ID（或留言「預算分配表」），即可同步收到：'}</p>
         <ul class="result-line-perks">
           <li>📕 <strong>必檢測工程清單</strong>（依您的案型客製，限定資源）</li>
@@ -609,19 +940,25 @@
     e.preventDefault();
     if (!PARAMS) { alert('參數尚未載入，請稍候。'); return; }
 
-    const c1 = document.getElementById('consent1');
-    const c2 = document.getElementById('consent2');
-    if (!c1.checked || !c2.checked) {
-      alert('請勾選兩項同意項以繼續。');
+    // 第二道防呆：任何非第 9 區觸發的 submit（Enter、手機鍵盤 Go、程式誤觸）
+    // 都不當成「送出」，改成前進一區，避免客戶被彈過中間區塊。
+    if (currentStep !== 9) {
+      if (validateStep(currentStep) && currentStep < totalSteps) showStep(currentStep + 1);
       return;
     }
 
-    if (!validateStep(currentStep)) return;
-    const inputs = collectFullInputs();
-    if (!inputs.caseType || !inputs.age || !inputs.ping || !inputs.county) {
-      alert('表單資料不完整，請回到前面步驟檢查。');
+    // 全表掃描必填（含前面區塊）。缺什麼就跳回那一區、捲到那一題、講清楚哪一區哪一段，
+    // 不再只丟一句「表單資料不完整」。
+    const problem = firstProblemAll();
+    if (problem) {
+      if (problem.desc.step !== currentStep) showStep(problem.desc.step, true);
+      // 直接同步呼叫：showStep 只是切 class，版面立即可量。
+      // 不用 requestAnimationFrame——分頁在背景時 rAF 會被凍結，提示就永遠不會出現。
+      showFieldError(problem);
       return;
     }
+
+    const inputs = collectFullInputs();
 
     try {
       const result = GLNEstimate.estimate(PARAMS, inputs);

@@ -420,8 +420,8 @@
         </div>
 
         <div class="consent-block">
-          <label><input type="checkbox" id="consent1" required> 我同意 GLN 依本表單資料聯繫我以提供預算建議服務 <span class="req">*</span></label>
-          <label><input type="checkbox" id="consent2" required> 我了解此預算建議為初步參考，最終以現勘正式報價為準 <span class="req">*</span></label>
+          <label><input type="checkbox" id="consent1" name="consent1" required> 我同意 GLN 依本表單資料聯繫我以提供預算建議服務 <span class="req">*</span></label>
+          <label><input type="checkbox" id="consent2" name="consent2" required> 我了解此預算建議為初步參考，最終以現勘正式報價為準 <span class="req">*</span></label>
         </div>
 
         <div class="step-actions">
@@ -435,6 +435,7 @@
         <legend>A. 案型與屋齡</legend>
         <p class="step-hint">不同案型的工程範疇不同，屋齡也會影響工項範圍。</p>
 
+        <h4 class="sub-block-title sub-block-first">案型 <span class="req">*</span><span class="req-note">必選 1 項</span></h4>
         <div class="case-type-grid">
           <label class="case-card">
             <input type="radio" name="caseType" value="new_house" required>
@@ -544,10 +545,11 @@
               <option value="">—</option>
               <option value="1">1 房</option>
               <option value="2">2 房</option>
-              <option value="3" selected>3 房</option>
+              <option value="3">3 房</option>
               <option value="4">4 房</option>
               <option value="5">5 房以上</option>
             </select>
+            <p class="field-hint">冷氣台數依房數推算，需要您實際填寫。</p>
           </div>
           <div class="field">
             <label>現況廳/衛/廚數</label>
@@ -602,13 +604,14 @@
       <!-- ─── C. 屋況勾選（v3：4 項，cap +40%） ─── -->
       <fieldset class="step" data-step="3">
         <legend>C. 屋況勾選</legend>
-        <p class="step-hint">就您目前知道的屋況勾選；若不確定可保留空白，現勘時補確認。勾選越多代表變數越多，信心度會下降。</p>
+        <p class="step-hint">就您目前知道的屋況勾選；勾選越多代表變數越多，信心度會下降。確定沒有以上狀況，請勾「無特殊狀況」；還不確定就整區留空，現勘時再補確認。</p>
 
         <div class="checklist">
           <label><input type="checkbox" name="cond" value="leak"> 漏水修繕</label>
           <label><input type="checkbox" name="cond" value="partial_demolish"> 打部分隔間</label>
           <label><input type="checkbox" name="cond" value="full_demolish"> 全室打除</label>
           <label><input type="checkbox" name="cond" value="structural"> 結構補強</label>
+          <label class="checklist-none"><input type="checkbox" name="cond" value="none"> 無特殊狀況<span class="cond-tag">以上皆無</span></label>
         </div>
 
         <div class="step-actions">
@@ -620,35 +623,41 @@
       <!-- ─── D. 廚衛配置 + 窗戶（v3：屋齡<15 強制 N） ─── -->
       <fieldset class="step" data-step="4">
         <legend>D. 廚衛配置與窗戶</legend>
-        <p class="step-hint">請依實際情況填寫；屋況不同工項範圍也會不同，現勘後可進一步確認。</p>
+        <p class="step-hint">本區皆為選填。<b>填 0 是有意義的答案</b>——代表「確定不做」；不確定就留空，我們會用預設值估算並在結果頁標註。</p>
 
         <div class="form-grid">
           <div class="field">
-            <label>翻新既有廁所數 <span class="req">*</span></label>
-            <input type="number" name="bathRenovate" min="0" max="10" value="2" required>
+            <label>翻新既有廁所數</label>
+            <input type="number" name="bathRenovate" min="0" max="10" placeholder="例：2">
+            <p class="field-hint">留空＝未回答，以 <span class="nowrap">2 間</span>估算；確定不翻新請填 <b>0</b>。</p>
           </div>
           <div class="field">
-            <label>新增廁所數 <span class="req">*</span></label>
-            <input type="number" name="bathNew" min="0" max="10" value="0" required>
+            <label>新增廁所數</label>
+            <input type="number" name="bathNew" min="0" max="10" placeholder="例：0">
+            <p class="field-hint">留空＝未回答，以 <span class="nowrap">0 間</span>估算。</p>
           </div>
           <div class="field field-full">
-            <label>廚房翻新？ <span class="req">*</span></label>
+            <label>廚房翻新？</label>
             <div class="radio-row">
-              <label><input type="radio" name="kitchen" value="yes" checked> 是</label>
+              <label><input type="radio" name="kitchen" value="yes"> 是</label>
               <label><input type="radio" name="kitchen" value="no"> 否</label>
             </div>
+            <p class="field-hint">未選＝未回答，以「是（翻新）」估算。</p>
           </div>
         </div>
 
         <h4 class="sub-block-title">更換窗戶</h4>
+        <p class="step-hint">確定不換窗請填 <b>0</b>；不確定就留空。</p>
         <div class="form-grid">
           <div class="field">
             <label>一般窗扇數</label>
-            <input type="number" name="regularWindows" min="0" max="50" value="0">
+            <input type="number" name="regularWindows" min="0" max="50" placeholder="例：0">
+            <p class="field-hint">留空＝未回答，以 <span class="nowrap">0 扇</span>估算。</p>
           </div>
           <div class="field">
             <label>落地窗扇數</label>
-            <input type="number" name="balconyWindows" min="0" max="20" value="0">
+            <input type="number" name="balconyWindows" min="0" max="20" placeholder="例：0">
+            <p class="field-hint">留空＝未回答，以 <span class="nowrap">0 扇</span>估算。</p>
           </div>
         </div>
 
@@ -663,6 +672,7 @@
         <legend>E. 設計風格層級</legend>
         <p class="step-hint">這個選擇會影響每坪價（材料／工法／細節密度差異）。請依您對「最終呈現」的期待選一個。</p>
 
+        <h4 class="sub-block-title sub-block-first">風格層級 <span class="req">*</span><span class="req-note">必選 1 項</span></h4>
         <div class="style-level-grid">
           <label class="style-card">
             <input type="radio" name="styleLevel" value="simple" required>
@@ -670,7 +680,7 @@
             <span class="style-desc">預算及實用導向，以傢俱軟裝為主，或者輕量收納。</span>
           </label>
           <label class="style-card">
-            <input type="radio" name="styleLevel" value="local" required checked>
+            <input type="radio" name="styleLevel" value="local" required>
             <span class="style-title">局部設計感</span>
             <span class="style-desc">重點區混搭建材及特殊工法，或者需要大量收納。</span>
           </label>
@@ -719,6 +729,11 @@
 
         <h4 class="sub-block-title">大型設備（複選）</h4>
         <div class="equipment-grid">
+          <label class="equip-card equip-card-none">
+            <input type="checkbox" name="equip" value="none">
+            <span class="equip-title">無需求</span>
+            <span class="equip-price">以下大型設備都不需要，勾選後其餘選項會停用</span>
+          </label>
           <label class="equip-card">
             <input type="checkbox" name="equip" value="hrv">
             <span class="equip-title">全熱交換器</span>
@@ -754,6 +769,22 @@
             <span class="equip-title">太陽能系統</span>
             <span class="equip-price">透天 +30 萬起</span>
           </label>
+          <label class="equip-card">
+            <input type="checkbox" name="equip" value="ev_powerwall">
+            <span class="equip-title">充電樁或 Tesla Powerwall</span>
+            <span class="equip-price equip-price-tbd">依預算評估</span>
+          </label>
+          <label class="equip-card">
+            <input type="checkbox" name="equip" value="other">
+            <span class="equip-title">其他</span>
+            <span class="equip-price equip-price-tbd">依需求評估</span>
+          </label>
+        </div>
+
+        <div class="equip-other-wrap" id="equip-other-wrap" hidden>
+          <label for="equip-other-input">其他設備需求</label>
+          <input type="text" name="equipOther" id="equip-other-input" maxlength="60" placeholder="請簡述需求（60 字內），例：中央除塵 暖風機 地暖">
+          <p class="field-hint">此項與充電樁／Powerwall 價格差異大，<b>不計入本次預估區間</b>，會在結果頁另行標註，現勘時一併評估。</p>
         </div>
 
         <h4 class="sub-block-title">智能家電（單選）</h4>
