@@ -35,7 +35,7 @@ const HEADERS = [
   '大型設備', '智能家電', '上次裝修',
   '喜歡/必要的元素', '想避開', '設計需求', '居住成員', '收納需求', '服務範圍',
   '希望現勘', '其他備註', '認識管道', '聯絡偏好', '推薦碼',
-  '地址', '照片數', 'LINE ID', '完整 JSON'
+  '地址', '照片數', 'LINE ID', '設計需求類型', '完整 JSON'
 ];
 
 // 落地頁診斷表頭
@@ -171,6 +171,7 @@ function buildRow(data) {
     meta.siteVisit || '', meta.notes || '',
     meta.source || '', meta.contactPref || '', meta.referral || '',
     meta.address || '', photoCount, meta.lineId || '',
+    meta.designType || '',
     JSON.stringify(data)
   ];
 }
@@ -432,33 +433,124 @@ function setupSummarySheet() {
 
   Logger.log('✅ 摘要分頁建立完成');
 }
+
 /** ==========================================================================
- *  線索分頁 → Notion「客戶資料庫」每日同步（v2 修正版 2026-08-29）
+ *  線索 → Notion「客戶卡 + 問卷紀錄」每日同步（v3  2026-08-30）
  *
- *  貼法：整段貼在現有 google-apps-script.gs 的最後面。
- *        如果之前已貼過 v1，先把 v1 那整段刪掉再貼這份。
+ *  貼法：把 v2 那整段（從「線索分頁 → Notion…v2 修正版」註解開頭到檔案結尾）
+ *        全部刪掉，再貼這一份。
+ *
+ *  v3 相對 v2 的改變：
+ *  - 除了客戶卡，另外建一筆「問卷調查」紀錄，細節放進各自的專屬欄位
+ *    （不再全部擠在客戶卡的備註）
+ *  - 兩者用 relation 連起來。已實測 relation 是雙向的：
+ *    寫問卷的「客戶」欄，客戶卡的「問卷調查」欄會自動出現，不需額外處理
+ *  - multi_select 一律走白名單守門。寫進不存在的值 Notion 不會報錯，
+ *    會安靜長出一個假選項污染整個資料庫，所以寧可留空也不亂寫
+ *  - 問卷建立失敗不自動補建：寫進通知信請人工處理。
+ *    （自動補建會因為問卷本身沒有判重鍵而每天重複長出問卷）
+ *
+ *  ⚠️ 待補：案型 → 「您的設計需求」的對應表目前是空的，
+ *     等預算分配表那邊的案型定案後填 CASE_TYPE_TO_DESIGN_NEED 即可。
+ *     在那之前「您的設計需求」留空，案型中文照樣寫進「請描述您的設計需求」，
+ *     資訊不會遺失。
  * ========================================================================== */
 
-const NOTION_DATA_SOURCE_ID = '303cf82e-3560-8310-8913-8759bc1b489a';
-const NOTION_API_VERSION    = '2025-09-03';
-const NEXT_LEAD_CODE_START  = 1347;   // Carol 明訂的起始編號
-const NOTION_SYNC_TZ        = 'Asia/Taipei';
-const NOTION_SLEEP_MS       = 400;    // 每筆之間的間隔，壓在 Notion 限流以下
-const NOTION_MAX_RETRY_429  = 4;      // 只有「被限流」才重試
+const NOTION_DATA_SOURCE_ID   = '303cf82e-3560-8310-8913-8759bc1b489a'; // 客戶資料庫
+const SURVEY_DATA_SOURCE_ID   = 'aaecf82e-3560-8212-b611-074b5f3f2a2d'; // 問卷調查資料庫
+const NOTION_API_VERSION      = '2025-09-03';
+const NEXT_LEAD_CODE_START    = 1347;
+const NOTION_SYNC_TZ          = 'Asia/Taipei';
+const NOTION_SLEEP_MS         = 400;
+const NOTION_MAX_RETRY_429    = 4;
 
 // 內部測試 / 同事帳號
 const STAFF_EMAILS       = ['carol@goodlivingnotes.com', 'carol1986614@gmail.com', 'ivychiang@goodlivingnotes.com'];
 const STAFF_EMAIL_DOMAIN = '@goodlivingnotes.com';
 const BLOCK_STAFF_DOMAIN = true;
-const TEST_PHONES        = ['0918860614', '0'];   // 比對「正規化後」的值
+const TEST_PHONES        = ['0918860614', '0'];
 const TEST_NAME_PATTERN  = /test|測試/i;
 
-// 客戶編號：只認 3～4 位數且後面不再接數字
+// 客戶編號：3～4 位數且後面不接數字
 const LEAD_CODE_RE  = /^(\d{3,4})(?!\d)/;
 const LEAD_CODE_MIN = 100;
 const LEAD_CODE_MAX = 9999;
 
-// Sheet 表頭別名（表頭有微調也不會抓錯欄）
+/* ---------------------------------------------------------------
+ *  Notion multi_select 白名單（必須與資料庫實際選項一字不差）
+ *  破折號是 en dash（–, U+2013），不是半形 hyphen
+ * ------------------------------------------------------------- */
+const OPT_AGE = ['0年（新成屋）', '5年以下', '6–15年', '16–29年', '30–45年', '45年以上', '自地自建'];
+const OPT_BUDGET = ['50–100萬', '100–150萬', '150–250萬', '250–300萬', '300–400萬',
+                    '400–500萬', '500–600萬', '600–700萬', '700萬以上'];
+const OPT_DESIGN_NEED = ['客變(預售屋客變)', '新成屋規劃', '老屋翻新改造', '自地自建',
+                         '旅宿空間(ex: 民宿、旅館 ...)', '商用空間(ex: 餐廳、髮廊 ...)', '其他'];
+const OPT_SERVICE = ['房產評估', '設計規劃', '工程施工', '軟裝服務', '全屋設備採購', '其他'];
+const OPT_CHANNEL = ['Facebook', 'Instragram', 'Threads', 'Youtube', '官網', 'Google搜尋', '親友推薦', '其他：'];
+// 注意 Instragram 是資料庫裡的原始拼字（少一個 a），不可自行更正
+// 注意「其他：」帶全形冒號
+
+/* ---------------------------------------------------------------
+ *  代碼 → 中文對照
+ * ------------------------------------------------------------- */
+const CASE_TYPE_LABELS = {
+  new_house:     '新成屋 / 預售客變',
+  midage:        '中古屋（5-25 年，大樓/公寓）',
+  old_house:     '老屋（25 年+，大樓/公寓）',
+  townhouse_mid: '透天（5-25 年）',
+  townhouse_old: '透天老屋（25 年+）'
+};
+
+/* 「您的設計需求」的來源（2026-08-30 Carol 拍板：並存，不取代案型）
+ *
+ *  正式來源＝網站新增的一題「設計需求」，直接送問卷那 7 個中文選項，
+ *  由 GAS buildRow 寫進「線索」分頁的新欄位「設計需求類型」（放在「完整 JSON」之前）。
+ *  本程式讀到該欄就原樣寫入，不做任何猜測對應。
+ *
+ *  網站那題還沒上線之前，該欄不存在 → 這裡的備援對應表生效。
+ *  目前刻意留空＝「您的設計需求」留空，案型中文照樣寫進
+ *  「請描述您的設計需求」第一行，資訊不會遺失也不會亂猜。
+ *  （案型帶的是屋齡與大樓/透天，跟這 7 個選項不同維度，硬對會失真）
+ */
+const CASE_TYPE_TO_DESIGN_NEED = {
+  // 若要在網站改好前先粗略分類，取消下面註解即可：
+  // new_house:     '新成屋規劃',
+  // old_house:     '老屋翻新改造',
+  // townhouse_old: '老屋翻新改造',
+};
+
+const SERVICE_MAP = {
+  '設計+施工統包': ['設計規劃', '工程施工'],
+  '只要設計':      ['設計規劃'],
+  '只要施工':      ['工程施工'],
+  '顧問諮詢':      ['其他']
+};
+
+const CHANNEL_MAP = {
+  'ig': 'Instragram', 'instagram': 'Instragram', 'instragram': 'Instragram',
+  'fb': 'Facebook', 'facebook': 'Facebook',
+  'threads': 'Threads',
+  'yt': 'Youtube', 'youtube': 'Youtube',
+  '官網': '官網', '網站': '官網',
+  'google': 'Google搜尋', 'google搜尋': 'Google搜尋', '搜尋': 'Google搜尋',
+  '親友推薦': '親友推薦', '朋友介紹': '親友推薦', '親友介紹': '親友推薦'
+};
+
+// 以下四組全部照抄自 repo 的 params.json（2026-08-30 核對），不可自行增減
+const CONDITION_LABELS = {
+  leak: '漏水修繕', partial_demolish: '打部分隔間', full_demolish: '全室打除',
+  structural: '結構補強', none: '無特殊狀況'
+};
+const STYLE_LABELS = { simple: '簡約有線條', local: '局部設計感', refined: '強調精緻細節' };
+const SMART_LABELS = { none: '不需要', basic: '入門基礎', mid: '中階需求', high: '高階需求' };
+const EQUIP_LABELS = {
+  hrv: '全熱交換器', water_filter: '全屋淨水', water_softener: '全屋軟水',
+  dehumidifier: '全棟除濕', heat_pump: '熱泵熱水器',
+  electric_heater_upgrade: '電熱水器升級', solar: '太陽能系統',
+  ev_powerwall: '充電樁或 Tesla Powerwall（依預算）', other: '其他', none: '無需求'
+};
+
+// Sheet 表頭別名（依表頭動態對應，不寫死欄位編號）
 const LEAD_COL_ALIASES = {
   ts:       ['時間戳記'],
   email:    ['Email', 'E-mail', '電子郵件', '信箱'],
@@ -471,23 +563,47 @@ const LEAD_COL_ALIASES = {
   low:      ['預估區間下限(萬)'],
   high:     ['預估區間上限(萬)'],
   mid:      ['預估總價(萬)'],
+  unit:     ['每坪單價(萬)'],
+  conf:     ['信心度'],
   budget:   ['期待預算(萬)'],
+  flex:     ['預算彈性'],
+  start:    ['開工月'],
+  moveIn:   ['入住時間'],
+  cond:     ['屋況加成'],
+  style:    ['風格層級'],
+  rooms:    ['房數'],
+  floors:   ['樓層數'],
+  balcony:  ['陽台數'],
+  bathReno: ['翻新衛浴'],
+  bathNew:  ['新增衛浴'],
+  kitchen:  ['是否含廚房'],
+  win:      ['一般窗'],
+  winBig:   ['落地窗'],
+  equip:    ['大型設備'],
+  smart:    ['智能家電'],
+  lastReno: ['上次裝修'],
+  like:     ['喜歡/必要的元素'],
+  avoid:    ['想避開'],
   design:   ['設計需求'],
+  // 網站新增那題的欄位。現在還不存在，加上去之後本程式會自動開始使用。
+  designType: ['設計需求類型', '設計需求分類', '設計需求選項'],
+  members:  ['居住成員'],
+  storage:  ['收納需求'],
+  scope:    ['服務範圍'],
+  visit:    ['希望現勘'],
   memo:     ['其他備註'],
   channel:  ['認識管道'],
-  visit:    ['希望現勘'],
+  pref:     ['聯絡偏好'],
+  referral: ['推薦碼'],
   addr:     ['地址', '聯絡地址'],
+  photos:   ['照片數'],
   line:     ['LINE ID', 'Line ID', 'LINE_ID', 'LineID'],
   raw:      ['完整 JSON', '完整JSON']
 };
 
-const CASE_TYPE_LABELS = {
-  new_house:     '新成屋 / 預售客變',
-  midage:        '中古屋（5-25 年，大樓/公寓）',
-  old_house:     '老屋（25 年+，大樓/公寓）',
-  townhouse_mid: '透天（5-25 年）',
-  townhouse_old: '透天老屋（25 年+）'
-};
+/* ---------------------------------------------------------------
+ *  Notion API 基礎
+ * ------------------------------------------------------------- */
 
 function getNotionToken_() {
   const token = PropertiesService.getScriptProperties().getProperty('NOTION_TOKEN');
@@ -534,32 +650,35 @@ function fetchExistingCustomers_() {
   return results;
 }
 
+/* ---------------------------------------------------------------
+ *  Notion 既有資料讀取
+ * ------------------------------------------------------------- */
+
 function getTitleText_(page) {
   const p = page && page.properties ? page.properties['名稱'] : null;
   return (p && p.title && p.title.length) ? p.title.map(t => t.plain_text).join('').trim() : '';
 }
-
 function getNoteText_(page) {
   const p = page && page.properties ? page.properties['備註'] : null;
   return (p && p.rich_text && p.rich_text.length) ? p.rich_text.map(t => t.plain_text).join('') : '';
 }
-
 function getLeadId_(page) {
   const m = getNoteText_(page).match(/LEADID:([0-9A-Za-z]+)/);
   return m ? m[1] : '';
 }
-
 function getPhoneKey_(page) {
   const p = page && page.properties ? page.properties['聯絡電話'] : null;
   return p && p.phone_number ? phoneKey_(p.phone_number) : '';
 }
-
 function getEmail_(page) {
   const p = page && page.properties ? page.properties['電子信箱'] : null;
   return p && p.email ? String(p.email).trim().toLowerCase() : '';
 }
 
-// 電話正規化：918860614 → 0918860614；886918860614 → 0918860614
+/* ---------------------------------------------------------------
+ *  電話正規化（寫入與比對共用同一套）
+ * ------------------------------------------------------------- */
+
 function normPhone_(v) {
   let d = (v === null || v === undefined) ? '' : String(v).replace(/\D/g, '');
   if (!d) return '';
@@ -570,12 +689,15 @@ function normPhone_(v) {
   }
   return d;
 }
-
 function phoneKey_(v) {
   const d = normPhone_(v);
   if (!d) return '';
   return d.length >= 9 ? d.slice(-9) : d;
 }
+
+/* ---------------------------------------------------------------
+ *  編號配發
+ * ------------------------------------------------------------- */
 
 function parseLeadCode_(title) {
   const m = String(title || '').trim().match(LEAD_CODE_RE);
@@ -583,7 +705,6 @@ function parseLeadCode_(title) {
   const n = parseInt(m[1], 10);
   return (n >= LEAD_CODE_MIN && n <= LEAD_CODE_MAX) ? n : 0;
 }
-
 function computeNextCode_(pages) {
   let max = NEXT_LEAD_CODE_START - 1;
   pages.forEach(p => {
@@ -592,7 +713,6 @@ function computeNextCode_(pages) {
   });
   return max + 1;
 }
-
 function usedCodes_(pages) {
   const s = new Set();
   pages.forEach(p => {
@@ -602,6 +722,10 @@ function usedCodes_(pages) {
   return s;
 }
 
+/* ---------------------------------------------------------------
+ *  Sheet 欄位對應
+ * ------------------------------------------------------------- */
+
 function buildColIndex_(sheet) {
   const width = sheet.getLastColumn();
   const header = sheet.getRange(1, 1, 1, width).getValues()[0].map(h => String(h).trim());
@@ -609,7 +733,6 @@ function buildColIndex_(sheet) {
   header.forEach((h, i) => { if (h && !(h in idx)) idx[h] = i; });
   return { idx: idx, header: header, width: width };
 }
-
 function colIdx_(ctx, key) {
   const names = LEAD_COL_ALIASES[key] || [];
   for (let i = 0; i < names.length; i++) {
@@ -617,21 +740,24 @@ function colIdx_(ctx, key) {
   }
   return -1;
 }
-
 function rawCell_(row, ctx, key) {
   const i = colIdx_(ctx, key);
   return i < 0 ? null : row[i];
 }
-
-// 注意：不能用 v || ''，數字 0 會被當成空值
+// 不可用 v || ''，數字 0 會被當成空值
 function txt_(row, ctx, key) {
   const v = rawCell_(row, ctx, key);
-  return (v === null || v === undefined) ? '' : String(v).trim();
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'number') return String(v);   // 避免大數字變 1.2E+11
+  return String(v).trim();
 }
-
 function isBlankRow_(row) {
   return row.every(v => v === '' || v === null || v === undefined);
 }
+
+/* ---------------------------------------------------------------
+ *  時間與驗證
+ * ------------------------------------------------------------- */
 
 function tsToDate_(v) {
   if (v instanceof Date) return isNaN(v.getTime()) ? null : v;
@@ -640,21 +766,81 @@ function tsToDate_(v) {
   const d = new Date(s);
   return isNaN(d.getTime()) ? null : d;
 }
-
 function leadIdOf_(v) {
   const d = tsToDate_(v);
   if (d) return Utilities.formatDate(d, NOTION_SYNC_TZ, 'yyyyMMddHHmmss');
   return String(v || '').replace(/[^0-9A-Za-z]/g, '').slice(0, 20);
 }
-
 function contactDateOf_(v) {
   const d = tsToDate_(v);
   return d ? Utilities.formatDate(d, NOTION_SYNC_TZ, 'yyyy-MM-dd') : '';
 }
-
 function isValidEmail_(e) {
   return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(e || '').trim());
 }
+
+/* ---------------------------------------------------------------
+ *  分桶（邊界一律「上界含、下界不含」，唯一例外是各自的最低桶）
+ * ------------------------------------------------------------- */
+
+// 0→0年（新成屋）｜1-5→5年以下｜6-15→6–15年｜16-29→16–29年｜30-45→30–45年｜46+→45年以上
+function ageBucket_(v) {
+  const n = parseInt(v, 10);
+  if (isNaN(n) || n < 0 || n > 120) return '';
+  if (n === 0)  return '0年（新成屋）';
+  if (n <= 5)   return '5年以下';
+  if (n <= 15)  return '6–15年';
+  if (n <= 29)  return '16–29年';
+  if (n <= 45)  return '30–45年';
+  return '45年以上';
+}
+
+// 50-100→50–100萬｜~150→100–150萬｜…｜>700→700萬以上｜<50→留空（另記備註）
+function budgetBucket_(v) {
+  const b = parseFloat(v);
+  if (isNaN(b) || b <= 0) return '';
+  if (b < 50)   return '';          // 低於最低級距，不寫 multi_select
+  if (b <= 100) return '50–100萬';
+  if (b <= 150) return '100–150萬';
+  if (b <= 250) return '150–250萬';
+  if (b <= 300) return '250–300萬';
+  if (b <= 400) return '300–400萬';
+  if (b <= 500) return '400–500萬';
+  if (b <= 600) return '500–600萬';
+  if (b <= 700) return '600–700萬';
+  return '700萬以上';
+}
+
+/* ---------------------------------------------------------------
+ *  Notion property 建構小工具
+ * ------------------------------------------------------------- */
+
+function rt_(text) {
+  return [{ text: { content: String(text === null || text === undefined ? '' : text).substring(0, 2000) } }];
+}
+
+// multi_select 守門：只有在白名單內的值才寫入。
+// 寫進不存在的值 Notion 不會報錯，會安靜長出假選項污染資料庫。
+function msProp_(values, whitelist, warnBucket, label) {
+  const ok = [], bad = [];
+  (values || []).forEach(v => {
+    if (!v) return;
+    if (whitelist.indexOf(v) !== -1) { if (ok.indexOf(v) === -1) ok.push(v); }
+    else bad.push(v);
+  });
+  if (bad.length && warnBucket) {
+    warnBucket.push('「' + label + '」略過不在選項清單中的值：' + bad.join('、'));
+  }
+  return ok.length ? { multi_select: ok.map(n => ({ name: n })) } : null;
+}
+
+function setIf_(properties, key, value) {
+  if (value !== null && value !== undefined && value !== '') properties[key] = value;
+}
+
+/* ---------------------------------------------------------------
+ *  一列 → 一筆資料（客戶卡 + 問卷）
+ * ------------------------------------------------------------- */
 
 function mapRowToRecord_(row, ctx) {
   const name = txt_(row, ctx, 'name');
@@ -664,6 +850,7 @@ function mapRowToRecord_(row, ctx) {
   const emailLower = emailRaw.toLowerCase();
   const phoneNorm  = normPhone_(rawCell_(row, ctx, 'phone'));
 
+  // ---- 測試 / 內部資料過濾（每一條都會回報原因，不靜默丟棄）----
   if (TEST_NAME_PATTERN.test(name)) return { ok: false, reason: '姓名含 test/測試' };
   if (STAFF_EMAILS.indexOf(emailLower) !== -1) return { ok: false, reason: '內部測試信箱：' + emailRaw };
   if (BLOCK_STAFF_DOMAIN && emailLower.endsWith(STAFF_EMAIL_DOMAIN)) {
@@ -673,96 +860,270 @@ function mapRowToRecord_(row, ctx) {
 
   const flags = [];
 
-  let phoneOut = phoneNorm;
-  if (phoneNorm && phoneNorm.length < 8) {
-    flags.push('⚠️電話待確認(原填:' + txt_(row, ctx, 'phone') + ')');
-    phoneOut = '';
-  }
+  // 電話異常：原值照樣寫進去（Notion 不驗格式），只加註記。不清空、不丟整筆。
+  const phoneOut = phoneNorm;
+  if (phoneNorm && phoneNorm.length < 8) flags.push('⚠電話待確認');
 
   let emailOut = '';
   if (emailRaw) {
     if (isValidEmail_(emailRaw)) emailOut = emailLower;
-    else flags.push('⚠️Email 格式待確認(原填:' + emailRaw + ')');
+    else flags.push('⚠Email 格式待確認(' + emailRaw + ')');
   }
 
   const caseTypeRaw = txt_(row, ctx, 'caseType');
+  const caseTypeCn  = CASE_TYPE_LABELS[caseTypeRaw] || caseTypeRaw;
   const city        = txt_(row, ctx, 'city');
-  const addr        = txt_(row, ctx, 'addr');
+  const addrRaw     = txt_(row, ctx, 'addr');
+  // 地址太短或純數字（實際出現過「2」）視為無效
+  const addr = (addrRaw.length >= 2 && !/^\d+$/.test(addrRaw)) ? addrRaw : '';
+  const location = (addr && addr.indexOf(city) === 0) ? addr : [city, addr].filter(Boolean).join(' ');
 
-  const n = [];
-  const push = (label, key, suffix) => {
-    const v = txt_(row, ctx, key);
-    if (v !== '') n.push(label + v + (suffix || ''));
-  };
-  n.push('【線上估價網站線索】');
-  if (caseTypeRaw !== '') n.push('案型:' + (CASE_TYPE_LABELS[caseTypeRaw] || caseTypeRaw));
-  push('屋齡:', 'age', '年');
-  push('坪數:', 'ping', '坪');
-  const low = txt_(row, ctx, 'low'), high = txt_(row, ctx, 'high'), mid = txt_(row, ctx, 'mid');
-  if (low !== '' || high !== '') n.push('預估總價:' + low + '-' + high + '萬(中心' + mid + '萬)');
-  push('期待預算:', 'budget', '萬');
-  push('認識管道:', 'channel');
-  push('設計需求:', 'design');
-  push('其他備註:', 'memo');
+  const budgetRaw = txt_(row, ctx, 'budget');
+  const budgetOpt = budgetBucket_(budgetRaw);
+  if (budgetRaw && !budgetOpt) flags.push('⚠期待預算 ' + budgetRaw + ' 萬（低於問卷最低級距）');
+
+  const condCn = txt_(row, ctx, 'cond').split('、').filter(Boolean)
+                   .map(c => CONDITION_LABELS[c] || c).join('、');
+  if (/full_demolish|structural/.test(txt_(row, ctx, 'cond'))) flags.push('⚠大規模工程');
+
   const visit = txt_(row, ctx, 'visit');
-  if (visit !== '') n.push('希望現勘:' + (visit === 'yes' ? '是' : visit === 'no' ? '否' : visit));
-  flags.forEach(f => n.push(f));
+  if (visit === 'yes') flags.push('⭐希望現勘');
 
   return {
     ok: true,
     rec: {
-      name:    name,
-      email:   emailOut,
-      phone:   phoneOut,
-      lineId:  txt_(row, ctx, 'line'),
-      address: [city, addr].filter(Boolean).join(' '),
-      category: '住宅',
+      name: name,
+      email: emailOut,
+      phone: phoneOut,
+      lineId: txt_(row, ctx, 'line'),
+      location: location,
+      ping: txt_(row, ctx, 'ping'),
+      ageRaw: txt_(row, ctx, 'age'),
+      caseTypeRaw: caseTypeRaw,
+      caseTypeCn: caseTypeCn,
+      budgetRaw: budgetRaw,
+      budgetOpt: budgetOpt,
+      scope: txt_(row, ctx, 'scope'),
+      channel: txt_(row, ctx, 'channel'),
+      referral: txt_(row, ctx, 'referral'),
+      moveIn: txt_(row, ctx, 'moveIn'),
+      startMonth: txt_(row, ctx, 'start'),
+      design: txt_(row, ctx, 'design'),
+      designType: txt_(row, ctx, 'designType'),   // 網站新增那題；欄位不存在時為空字串
+      avoid: txt_(row, ctx, 'avoid'),
+      like: txt_(row, ctx, 'like'),
+      members: txt_(row, ctx, 'members'),
+      storage: txt_(row, ctx, 'storage'),
+      memo: txt_(row, ctx, 'memo'),
+      pref: txt_(row, ctx, 'pref'),
+      visit: visit,
+      estMid: parseFloat(txt_(row, ctx, 'mid')),
+      estLow: txt_(row, ctx, 'low'),
+      estHigh: txt_(row, ctx, 'high'),
+      unit: txt_(row, ctx, 'unit'),
+      conf: txt_(row, ctx, 'conf'),
+      flex: txt_(row, ctx, 'flex'),
+      condCn: condCn,
+      styleCn: STYLE_LABELS[txt_(row, ctx, 'style')] || txt_(row, ctx, 'style'),
+      rooms: txt_(row, ctx, 'rooms'),
+      floors: txt_(row, ctx, 'floors'),
+      balcony: txt_(row, ctx, 'balcony'),
+      bathReno: txt_(row, ctx, 'bathReno'),
+      bathNew: txt_(row, ctx, 'bathNew'),
+      kitchen: txt_(row, ctx, 'kitchen'),
+      win: txt_(row, ctx, 'win'),
+      winBig: txt_(row, ctx, 'winBig'),
+      equip: txt_(row, ctx, 'equip').split('、').filter(Boolean)
+               .map(function (e) { return EQUIP_LABELS[e] || e; }).join('、'),
+      smartCn: SMART_LABELS[txt_(row, ctx, 'smart')] || txt_(row, ctx, 'smart'),
+      photos: txt_(row, ctx, 'photos'),
       contactDate: contactDateOf_(rawCell_(row, ctx, 'ts')),
-      leadId:  leadIdOf_(rawCell_(row, ctx, 'ts')),
-      note:    n.join('｜')
+      leadId: leadIdOf_(rawCell_(row, ctx, 'ts')),
+      flags: flags
     }
   };
 }
 
-function rt_(text) {
-  return [{ text: { content: String(text || '').substring(0, 2000) } }];
+/* ---------------------------------------------------------------
+ *  建立客戶卡（回傳 page id）
+ * ------------------------------------------------------------- */
+
+function buildCustomerNote_(rec) {
+  const n = ['線上估價'];
+  if (!isNaN(rec.estMid)) n.push('系統預估 ' + rec.estMid + ' 萬' + (rec.conf ? '（' + rec.conf + '）' : ''));
+  if (rec.budgetRaw) n.push('期待 ' + rec.budgetRaw + ' 萬' + (rec.flex ? '/' + rec.flex : ''));
+  if (rec.pref) n.push('偏好' + rec.pref);
+  rec.flags.forEach(f => n.push(f));
+  let note = n.join('｜');
+  // LEADID 必須在截斷之後才接上，否則長備註會把防重複鑰匙切掉
+  if (rec.leadId) note = note.substring(0, 1900) + '｜LEADID:' + rec.leadId;
+  return note.substring(0, 2000);
 }
 
 function createNotionCustomer_(rec, code) {
-  const note = rec.leadId
-    ? (rec.note.substring(0, 1900) + '｜LEADID:' + rec.leadId)
-    : rec.note.substring(0, 2000);
-
   const properties = {
     '名稱': { title: [{ text: { content: (code + '-' + rec.name).substring(0, 2000) } }] },
     '狀態': { status: { name: '尚未聯絡' } },
-    '分類': { select: { name: rec.category } },
-    '備註': { rich_text: [{ text: { content: note } }] }
+    '備註': { rich_text: [{ text: { content: buildCustomerNote_(rec) } }] }
   };
-  if (rec.email)       properties['電子信箱'] = { email: rec.email };
-  if (rec.phone)       properties['聯絡電話'] = { phone_number: rec.phone };
-  if (rec.lineId)      properties['Line ID'] = { rich_text: rt_(rec.lineId) };
-  if (rec.address)     properties['聯絡地址(需確認)'] = { rich_text: rt_(rec.address) };
-  if (rec.contactDate) properties['接觸日期'] = { date: { start: rec.contactDate } };
+  setIf_(properties, '電子信箱', rec.email ? { email: rec.email } : null);
+  setIf_(properties, '聯絡電話', rec.phone ? { phone_number: rec.phone } : null);
+  setIf_(properties, 'Line ID', rec.lineId ? { rich_text: rt_(rec.lineId) } : null);
+  setIf_(properties, '聯絡地址(需確認)', rec.location ? { rich_text: rt_(rec.location) } : null);
+  setIf_(properties, '接觸日期', rec.contactDate ? { date: { start: rec.contactDate } } : null);
 
-  return notionRequest_('POST', '/pages', {
+  const resp = notionRequest_('POST', '/pages', {
     icon: { type: 'emoji', emoji: '🌐' },
     parent: { type: 'data_source_id', data_source_id: NOTION_DATA_SOURCE_ID },
     properties: properties
   });
+  return resp.id;
 }
 
-function createWithRetry_(rec, code) {
+/* ---------------------------------------------------------------
+ *  建立問卷紀錄（細節放各自的專屬欄位）
+ * ------------------------------------------------------------- */
+
+function buildSurveyChildren_(rec) {
+  const lines = [];
+  const est = [];
+  if (rec.estLow || rec.estHigh) est.push('系統預估區間 ' + rec.estLow + '–' + rec.estHigh + ' 萬');
+  if (!isNaN(rec.estMid)) est.push('中心值 ' + rec.estMid + ' 萬');
+  if (rec.unit) est.push('每坪 ' + rec.unit + ' 萬');
+  if (rec.conf) est.push('信心度 ' + rec.conf);
+  if (est.length) lines.push('【系統估價】' + est.join('｜'));
+
+  const spec = [];
+  if (rec.condCn)  spec.push('屋況：' + rec.condCn);
+  if (rec.styleCn) spec.push('風格層級：' + rec.styleCn);
+  if (rec.rooms)   spec.push('房數：' + rec.rooms);
+  if (rec.floors)  spec.push('樓層：' + rec.floors);
+  if (rec.balcony) spec.push('陽台：' + rec.balcony);
+  if (rec.bathReno) spec.push('翻新衛浴：' + rec.bathReno + ' 間');
+  if (rec.bathNew)  spec.push('新增衛浴：' + rec.bathNew + ' 間');
+  if (rec.kitchen)  spec.push('含廚房：' + (rec.kitchen === 'Y' ? '是' : '否'));
+  if (rec.win)      spec.push('一般窗：' + rec.win + ' 扇');
+  if (rec.winBig)   spec.push('落地窗：' + rec.winBig + ' 扇');
+  if (rec.equip)    spec.push('大型設備：' + rec.equip);
+  if (rec.smartCn)  spec.push('智能家電：' + rec.smartCn);
+  if (spec.length) lines.push('【房屋規格】' + spec.join('｜'));
+
+  if (rec.photos && rec.photos !== '0') {
+    lines.push('【照片】客戶於表單上傳 ' + rec.photos + ' 張現況照，系統未保存，需向客戶重新索取。');
+  }
+
+  return lines.map(t => ({
+    object: 'block', type: 'paragraph',
+    paragraph: { rich_text: rt_(t) }
+  }));
+}
+
+function createSurveyRecord_(rec, customerPageId, warnBucket) {
+  const properties = {
+    '如何稱呼您': { title: [{ text: { content: rec.name.substring(0, 2000) } }] },
+    '客戶': { relation: [{ id: customerPageId }] }
+  };
+
+  setIf_(properties, '聯絡電話', rec.phone ? { rich_text: rt_(rec.phone) } : null);
+  setIf_(properties, '電子郵件', rec.email ? { email: rec.email } : null);
+  setIf_(properties, 'Line ID', rec.lineId ? { rich_text: rt_(rec.lineId) } : null);
+  setIf_(properties, '房屋地點', rec.location ? { rich_text: rt_(rec.location) } : null);
+  setIf_(properties, '坪數', rec.ping ? { rich_text: rt_(rec.ping) } : null);
+  if (!isNaN(rec.estMid)) properties['系統預估總價(萬)'] = { number: rec.estMid };
+  setIf_(properties, '日期', rec.contactDate ? { date: { start: rec.contactDate } } : null);
+
+  // 希望入住時間（附帶開工月）
+  const moveIn = [];
+  if (rec.moveIn) moveIn.push(rec.moveIn);
+  if (rec.startMonth) moveIn.push('（希望開工 ' + rec.startMonth + '）');
+  setIf_(properties, '希望入住時間', moveIn.length ? { rich_text: rt_(moveIn.join('')) } : null);
+
+  // 設計需求描述（案型中文放第一行，確保案型資訊不流失）
+  const dn = [];
+  if (rec.caseTypeCn) dn.push('【案型】' + rec.caseTypeCn);
+  if (rec.design)     dn.push('【設計需求】' + rec.design);
+  if (rec.avoid)      dn.push('【想避開】' + rec.avoid);
+  if (rec.members)    dn.push('【居住成員】' + rec.members);
+  if (rec.storage)    dn.push('【收納需求】' + rec.storage);
+  setIf_(properties, '請描述您的設計需求', dn.length ? { rich_text: rt_(dn.join('\n')) } : null);
+
+  // 最期待的事
+  setIf_(properties, '在這次裝潢中，你最期待改善或實現哪3件事',
+         rec.like ? { rich_text: rt_(rec.like) } : null);
+
+  // 其他想了解的問題（切掉系統自動產生的「未填題目」段落）
+  const memoClean = rec.memo.split('［未填題目')[0].trim();
+  setIf_(properties, '是否有其他想了解的問題', memoClean ? { rich_text: rt_(memoClean) } : null);
+
+  // 屋齡
+  const ageOpt = ageBucket_(rec.ageRaw);
+  const ageProp = msProp_([ageOpt], OPT_AGE, warnBucket, '屋齡');
+  if (ageProp) properties['屋齡'] = ageProp;
+
+  // 工程預算
+  const budProp = msProp_([rec.budgetOpt], OPT_BUDGET, warnBucket, '工程預算');
+  if (budProp) properties['工程預算(不含家具、家電、軟裝)'] = budProp;
+
+  // 您的設計需求：優先用網站新增那題送來的中文選項，沒有才退回備援對應表。
+  // 兩者都沒有就留空（資訊已在「請描述您的設計需求」第一行保底）。
+  // 送進來的值若不在白名單內，msProp_ 會擋下並記進通知信，不會污染資料庫選項。
+  const dnOpt = rec.designType || CASE_TYPE_TO_DESIGN_NEED[rec.caseTypeRaw];
+  const dnProp = msProp_([dnOpt], OPT_DESIGN_NEED, warnBucket, '您的設計需求');
+  if (dnProp) properties['您的設計需求'] = dnProp;
+
+  // 您需要的服務
+  const svcProp = msProp_(SERVICE_MAP[rec.scope] || [], OPT_SERVICE, warnBucket, '您需要的服務');
+  if (svcProp) properties['您需要的服務'] = svcProp;
+
+  // 如何得知我們
+  const chKey = rec.channel.trim().toLowerCase();
+  const chOpt = rec.channel ? (CHANNEL_MAP[chKey] || '其他：') : '';
+  const chProp = msProp_([chOpt], OPT_CHANNEL, warnBucket, '如何得知我們');
+  if (chProp) properties['如何得知我們'] = chProp;
+
+  // 補充管道（原字 + 推薦碼）
+  const chExtra = [];
+  if (chOpt === '其他：' && rec.channel) chExtra.push(rec.channel);
+  if (rec.referral) chExtra.push('推薦碼：' + rec.referral);
+  setIf_(properties, '請補充你得知我們的管道', chExtra.length ? { rich_text: rt_(chExtra.join('\n')) } : null);
+
+  // 補充服務（顧問諮詢原字 + 希望現勘）
+  const svcExtra = [];
+  if (rec.scope && !SERVICE_MAP[rec.scope]) svcExtra.push(rec.scope);
+  else if (rec.scope === '顧問諮詢') svcExtra.push('顧問諮詢');
+  if (rec.visit === 'yes') svcExtra.push('客戶希望安排現勘/線上評估');
+  setIf_(properties, '請補充其他服務', svcExtra.length ? { rich_text: rt_(svcExtra.join('\n')) } : null);
+
+  // 「方便聯絡時段」不寫：來源的「聯絡偏好」是聯絡方式（Line/電話）不是時段，
+  // 硬塞會讓 Notion 長出假選項。該資訊已寫進客戶卡備註。
+
+  const payload = {
+    icon: { type: 'emoji', emoji: '🌐' },
+    parent: { type: 'data_source_id', data_source_id: SURVEY_DATA_SOURCE_ID },
+    properties: properties
+  };
+  const children = buildSurveyChildren_(rec);
+  if (children.length) payload.children = children;
+
+  return notionRequest_('POST', '/pages', payload).id;
+}
+
+// 只有「被限流(429)」才重試；5xx 不重試（可能其實已建好，重試會變兩張）
+function withRetry_(fn, label) {
   for (let i = 0; i < NOTION_MAX_RETRY_429; i++) {
     try {
-      return createNotionCustomer_(rec, code);
+      return fn();
     } catch (e) {
       if (String(e).indexOf('Notion API 錯誤 429') === -1) throw e;
       Utilities.sleep(Math.pow(2, i) * 1000);
     }
   }
-  throw new Error('被 Notion 限流，重試 ' + NOTION_MAX_RETRY_429 + ' 次仍失敗：' + rec.name);
+  throw new Error('被 Notion 限流，重試 ' + NOTION_MAX_RETRY_429 + ' 次仍失敗：' + label);
 }
+
+/* ---------------------------------------------------------------
+ *  掃描 Sheet，算出這次會新增哪些
+ * ------------------------------------------------------------- */
 
 function buildSyncPlan_() {
   const sheet = SpreadsheetApp.openById(SHEET_ID).getSheetByName(SHEET_NAME);
@@ -803,15 +1164,13 @@ function buildSyncPlan_() {
     if (!r.ok) { skipped.push('第 ' + rowNo + ' 列（' + (txt_(row, ctx, 'name') || '無姓名') + '）：' + r.reason); return; }
 
     const rec = r.rec;
-    const pk = phoneKey_(rec.phone);
-    const ek = rec.email;
-    const lk = rec.leadId;
+    const pk = phoneKey_(rec.phone), ek = rec.email, lk = rec.leadId;
 
-    if (lk && leadIds.has(lk)) return;
-    if (pk && phones.has(pk)) return;
-    if (ek && emails.has(ek)) return;
+    if (lk && leadIds.has(lk)) return;                       // 之前已同步過
+    if (pk && phones.has(pk)) return;                        // 電話已存在
+    if (ek && emails.has(ek)) return;                        // 信箱已存在
     if (bareTitles.has(rec.name.replace(/\s+/g, '').toLowerCase())) {
-      skipped.push('第 ' + rowNo + ' 列（' + rec.name + '）：CRM 已有同名但無編號的卡，為避免重複先不建立，請人工確認');
+      skipped.push('第 ' + rowNo + ' 列（' + rec.name + '）：CRM 已有同名但無編號的卡，請人工確認');
       return;
     }
     if (!pk && !ek && !lk) {
@@ -832,42 +1191,82 @@ function buildSyncPlan_() {
   return { plan: plan, skipped: skipped, scanned: scanned, header: ctx.header };
 }
 
-// ===== 進入點 1：測試連線 =====
+/* ---------------------------------------------------------------
+ *  進入點 1：測試連線（兩個資料庫都測）
+ * ------------------------------------------------------------- */
+
 function testNotionConnection() {
-  const resp = notionRequest_('POST', '/data_sources/' + NOTION_DATA_SOURCE_ID + '/query', { page_size: 1 });
-  const first = (resp.results && resp.results.length) ? getTitleText_(resp.results[0]) : '(資料庫目前沒有資料)';
-  Logger.log('連線成功，第一筆名稱範例：' + first);
+  const c = notionRequest_('POST', '/data_sources/' + NOTION_DATA_SOURCE_ID + '/query', { page_size: 1 });
+  Logger.log('客戶資料庫 連線成功，範例：' + ((c.results && c.results.length) ? getTitleText_(c.results[0]) : '(空)'));
+  const s = notionRequest_('POST', '/data_sources/' + SURVEY_DATA_SOURCE_ID + '/query', { page_size: 1 });
+  const st = (s.results && s.results.length && s.results[0].properties['如何稱呼您'])
+    ? s.results[0].properties['如何稱呼您'].title.map(t => t.plain_text).join('') : '(空)';
+  Logger.log('問卷調查資料庫 連線成功，範例：' + st);
 }
 
-// ===== 進入點 2：試跑（完全不寫入）=====
+/* ---------------------------------------------------------------
+ *  進入點 2：試跑（完全不寫入）
+ * ------------------------------------------------------------- */
+
 function previewNewLeads() {
   const p = buildSyncPlan_();
   Logger.log('線索分頁實際表頭（' + p.header.length + ' 欄）：' + JSON.stringify(p.header));
   Logger.log('掃描有資料的列：' + p.scanned + ' 列');
-  Logger.log('會新增 ' + p.plan.length + ' 筆：\n' +
-    (p.plan.map(x => x.code + '-' + x.rec.name + '（' + x.rec.category + '｜電話 ' + (x.rec.phone || '無') + '）').join('\n') || '（無）'));
+  Logger.log('會新增 ' + p.plan.length + ' 筆：\n' + (p.plan.map(function (x) {
+    const r = x.rec;
+    return x.code + '-' + r.name +
+      '｜電話 ' + (r.phone || '無') +
+      '｜屋齡 ' + (ageBucket_(r.ageRaw) || '(留空)') +
+      '｜預算 ' + (r.budgetOpt || '(留空)') +
+      '｜估價 ' + (isNaN(r.estMid) ? '無' : r.estMid + '萬');
+  }).join('\n') || '（無）'));
   Logger.log('略過 ' + p.skipped.length + ' 筆：\n' + (p.skipped.join('\n') || '（無）'));
 }
 
-// ===== 進入點 3：正式同步 =====
+/* ---------------------------------------------------------------
+ *  進入點 3：正式同步
+ * ------------------------------------------------------------- */
+
 function syncNewLeadsToNotion() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(0)) { Logger.log('另一個同步正在執行，本次略過'); return; }
 
-  const created = [], failed = [];
+  const created = [], customerFailed = [], surveyFailed = [], warn = [];
   let plan = null;
+
   try {
     plan = buildSyncPlan_();
 
-    plan.plan.forEach(item => {
+    plan.plan.forEach(function (item) {
+      const rec = item.rec, code = item.code;
+      let customerId = null;
+
+      // 第一步：建客戶卡。失敗 → 整筆沒進 CRM，計為失敗。
       try {
-        createWithRetry_(item.rec, item.code);
-        created.push(item.code + '-' + item.rec.name);
-        Logger.log('新增客戶：' + item.code + '-' + item.rec.name);
+        customerId = withRetry_(function () { return createNotionCustomer_(rec, code); },
+                                '客戶卡 ' + rec.name);
+        Logger.log('新增客戶：' + code + '-' + rec.name);
       } catch (e) {
-        failed.push('第 ' + item.rowNo + ' 列 ' + item.rec.name + '：' + String(e).slice(0, 200));
-        Logger.log('建立失敗：' + item.rec.name + '｜' + e);
+        customerFailed.push('第 ' + item.rowNo + ' 列 ' + rec.name + '：' + String(e).slice(0, 200));
+        Logger.log('客戶卡建立失敗：' + rec.name + '｜' + e);
+        Utilities.sleep(NOTION_SLEEP_MS);
+        return;
       }
+
+      Utilities.sleep(NOTION_SLEEP_MS);
+
+      // 第二步：建問卷並連回客戶卡。
+      // 失敗不自動補建（問卷沒有自己的判重鍵，補建會每天重複長出問卷），
+      // 改為寫進通知信請人工處理。
+      try {
+        withRetry_(function () { return createSurveyRecord_(rec, customerId, warn); },
+                   '問卷 ' + rec.name);
+        created.push(code + '-' + rec.name);
+      } catch (e) {
+        surveyFailed.push('第 ' + item.rowNo + ' 列 ' + code + '-' + rec.name + '：' + String(e).slice(0, 200));
+        Logger.log('問卷建立失敗（客戶卡已建立）：' + rec.name + '｜' + e);
+      }
+
       Utilities.sleep(NOTION_SLEEP_MS);
     });
   } finally {
@@ -875,25 +1274,32 @@ function syncNewLeadsToNotion() {
   }
 
   const skipped = plan ? plan.skipped : [];
-  Logger.log('本次結果：新增 ' + created.length + ' 筆、失敗 ' + failed.length + ' 筆、略過 ' + skipped.length + ' 筆');
-  if (skipped.length) Logger.log('略過明細：\n' + skipped.join('\n'));
+  const bad = customerFailed.length + surveyFailed.length;
 
-  if (created.length || failed.length) {
+  Logger.log('本次結果：完成 ' + created.length + ' 筆、客戶卡失敗 ' + customerFailed.length +
+             ' 筆、問卷失敗 ' + surveyFailed.length + ' 筆、略過 ' + skipped.length + ' 筆');
+  if (skipped.length) Logger.log('略過明細：\n' + skipped.join('\n'));
+  if (warn.length)    Logger.log('選項守門：\n' + warn.join('\n'));
+
+  // 只有真的有事發生才寄信（略過不寄，否則測試資料會天天寄一封一樣的）
+  if (created.length || bad) {
     try {
       MailApp.sendEmail({
         to: NOTIFY_EMAIL,
-        subject: '[Notion 客戶同步] 新增 ' + created.length + '／失敗 ' + failed.length,
+        subject: (bad ? '🔴 ' : '') + '[Notion 客戶同步] 完成 ' + created.length + '／失敗 ' + bad,
         body: [
-          '■ 已新增（' + created.length + '）',
+          bad ? '🔴 需要人工處理' : '',
+          customerFailed.length ? '■ 客戶卡建立失敗，整筆沒進 CRM（' + customerFailed.length + '）\n' + customerFailed.join('\n') : '',
+          surveyFailed.length ? '■ 客戶卡已建立，但問卷沒建成（' + surveyFailed.length + '）\n請手動在該客戶卡下補一筆問卷。系統不會自動重試，以免長出重複問卷。\n' + surveyFailed.join('\n') : '',
+          '',
+          '■ 已完成（' + created.length + '）',
           created.join('\n') || '（無）',
           '',
-          '■ 失敗，未進 CRM（' + failed.length + '）',
-          '明天會再嘗試一次，但請順手確認 Notion 是否其實已經建好，避免重複。',
-          failed.join('\n') || '（無）',
+          warn.length ? '■ 選項守門（該欄已留空，未污染資料庫選項）\n' + warn.join('\n') : '',
           '',
-          '■ 本次略過（' + skipped.length + '）',
+          '■ 本次略過（' + skipped.length + '，多為測試資料）',
           skipped.join('\n') || '（無）'
-        ].join('\n')
+        ].filter(function (s) { return s !== ''; }).join('\n')
       });
     } catch (e) {
       Logger.log('通知信寄送失敗：' + e);
@@ -901,16 +1307,15 @@ function syncNewLeadsToNotion() {
   }
 }
 
-// ===== 進入點 4：建立每日觸發器 =====
+/* ---------------------------------------------------------------
+ *  進入點 4：建立每日觸發器
+ * ------------------------------------------------------------- */
+
 function setupNotionSyncTrigger() {
-  ScriptApp.getProjectTriggers().forEach(t => {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
     if (t.getHandlerFunction() === 'syncNewLeadsToNotion') ScriptApp.deleteTrigger(t);
   });
   ScriptApp.newTrigger('syncNewLeadsToNotion')
-    .timeBased()
-    .everyDays(1)
-    .atHour(8)
-    .inTimezone(NOTION_SYNC_TZ)
-    .create();
+    .timeBased().everyDays(1).atHour(8).inTimezone(NOTION_SYNC_TZ).create();
   Logger.log('觸發器已建立：每天台灣時間約 08:00 執行');
 }

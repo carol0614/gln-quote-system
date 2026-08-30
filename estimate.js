@@ -142,10 +142,17 @@
     let score = 0;
     const reasons = [];
 
+    // 代碼 → 中文（查 params.json 的 label，不另外維護對照表，避免兩邊 drift）
+    const labelOf = (group, key) => {
+      const opts = (group && group.options) || [];
+      const hit = opts.find(o => o.key === key);
+      return (hit && hit.label) || key || '';
+    };
+
     // 案型
     const caseScore = f.case_type[inputs.caseType] || 0;
     score += caseScore;
-    reasons.push({ factor: '案型', detail: inputs.caseType, score: caseScore });
+    reasons.push({ factor: '案型', detail: labelOf(params.case_type, inputs.caseType), score: caseScore });
 
     // 屋況勾選數
     // 三態：明確「無特殊狀況」＞ 勾了 N 項 ＞ 完全沒勾（＝不確定）
@@ -170,7 +177,7 @@
     // 風格
     const styleScore = f.style[inputs.style] || 0;
     score += styleScore;
-    reasons.push({ factor: '風格', detail: inputs.style, score: styleScore });
+    reasons.push({ factor: '風格', detail: labelOf(params.style_factor, inputs.style), score: styleScore });
 
     // 大設備數（只算「有定價」的項目；none / 價格未定項目不進這條）
     const equipOpts = (params.large_equipment && params.large_equipment.options) || [];
