@@ -19,7 +19,7 @@
   // 空字串 = 不送（local dev 預設）。
   // ────────────────────────────────────────────────
   let LEAD_ENDPOINT = '';
-  fetch('config.json')
+  fetch('config.json?v=20260831a')
     .then(r => r.ok ? r.json() : {})
     .then(cfg => { LEAD_ENDPOINT = (cfg && cfg.leadEndpoint) || ''; })
     .catch(() => { /* 沒設定就跳過，不擋使用者 */ });
@@ -28,7 +28,7 @@
   // 載入係數參數
   // ────────────────────────────────────────────────
   let PARAMS = null;
-  fetch('params.json')
+  fetch('params.json?v=20260831a')
     .then(r => r.json())
     .then(json => { PARAMS = json; })
     .catch(err => {

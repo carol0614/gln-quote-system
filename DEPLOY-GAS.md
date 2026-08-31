@@ -239,6 +239,32 @@
 
 ---
 
+## 🔴 改網站的 js/css 一定要換版本號
+
+GitHub Pages 給檔案的快取時間**長短不一**：
+
+| 檔案 | Cache-Control |
+|---|---|
+| `index.html` / `landing.html` / `params.json` / `config.json` | 600（10 分鐘）|
+| **`main.js` / `estimate.js` / `landing.js` / `style.css`** | **14400（4 小時）** |
+
+HTML 10 分鐘就換新、JS 卻要 4 小時，所以**回訪的客戶會拿到「新 HTML ＋ 舊 JS」**。
+2026-08-31 案型改版時就踩到：舊 `main.js` 找的是已經不存在的 `caseType` 欄位；
+新 `params.json` 配舊 `estimate.js` 則會安靜地算出舊價格，不會報錯。
+
+**規則：只要動到 `main.js` / `estimate.js` / `landing.js` / `style.css` / `landing.css`，
+就要把 `index.html` 與 `landing.html` 裡的 `?v=YYYYMMDDx` 一起換成新的值**
+（`main.js` / `landing.js` 抓 `params.json`、`config.json` 的那兩行也帶同一個版本號，
+確保「程式碼版本」與「係數版本」永遠成對）。
+
+目前版本號：`20260831a`。改完用這個指令確認全部換乾淨：
+
+```bash
+grep -rn "?v=" index.html landing.html main.js landing.js
+```
+
+---
+
 ## 這次到底改了什麼（一句話版）
 
 表單第一區改版：不再問「案型」，改問**房屋型態**（大樓／公寓／透天／土地／其他）、

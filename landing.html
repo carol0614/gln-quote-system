@@ -9,8 +9,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@400;500;600;700&family=Ibarra+Real+Nova:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="landing.css">
+<!-- ⚠️ ?v= 是快取破除用的，每次改 js/css 都要一起換掉這個版本號。
+     GitHub Pages 給 js/css 的 Cache-Control 是 max-age=14400（4 小時），
+     但 html 只有 600（10 分鐘）。不加版本號的話，回訪的客戶會拿到
+     「新 HTML ＋ 舊 JS」——今天早上案型改版時那種組合會直接讓表單壞掉。 -->
+<link rel="stylesheet" href="style.css?v=20260831a">
+<link rel="stylesheet" href="landing.css?v=20260831a">
 </head>
 <body>
 
@@ -451,7 +455,7 @@
   </div>
 </footer>
 
-<script src="estimate.js"></script>
-<script src="landing.js"></script>
+<script src="estimate.js?v=20260831a"></script>
+<script src="landing.js?v=20260831a"></script>
 </body>
 </html>

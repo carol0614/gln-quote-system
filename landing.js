@@ -11,11 +11,11 @@
   // ────────────────────────────────────────────────
   let PARAMS = null;
   let _leadEndpoint = null;
-  fetch('params.json')
+  fetch('params.json?v=20260831a')
     .then(r => r.json())
     .then(json => { PARAMS = json; })
     .catch(err => console.error('[GLN] params.json 載入失敗', err));
-  fetch('config.json')
+  fetch('config.json?v=20260831a')
     .then(r => r.json())
     .then(cfg => { _leadEndpoint = cfg.leadEndpoint || null; })
     .catch(() => {});
