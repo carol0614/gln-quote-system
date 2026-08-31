@@ -613,7 +613,7 @@ function getNotionToken_() {
 
 function notionRequest_(method, path, payload) {
   const options = {
-    method: method,
+    method: String(method).toLowerCase(),
     contentType: 'application/json',
     headers: {
       'Authorization': 'Bearer ' + getNotionToken_(),
@@ -1026,8 +1026,12 @@ function buildSurveyChildren_(rec) {
 function createSurveyRecord_(rec, customerPageId, warnBucket) {
   const properties = {
     '如何稱呼您': { title: [{ text: { content: rec.name.substring(0, 2000) } }] },
-    '客戶': { relation: [{ id: customerPageId }] }
+    // 標記這筆問卷來自線上估價網站（供人辨識用，不影響自動化）
+    '線上估價自動建立': { checkbox: true }
   };
+  // customerPageId 傳 null＝不自己指定客戶，交給 Notion 的
+  //「新問卷自動成立客戶資料」自動化去建客戶卡並回連。
+  if (customerPageId) properties['客戶'] = { relation: [{ id: customerPageId }] };
 
   setIf_(properties, '聯絡電話', rec.phone ? { rich_text: rt_(rec.phone) } : null);
   setIf_(properties, '電子郵件', rec.email ? { email: rec.email } : null);
@@ -1111,6 +1115,56 @@ function createSurveyRecord_(rec, customerPageId, warnBucket) {
   if (children.length) payload.children = children;
 
   return notionRequest_('POST', '/pages', payload).id;
+}
+
+/* ---------------------------------------------------------------
+ *  等 Notion 自動化把客戶卡建好，再把編號與備註補上去
+ *
+ *  為什麼要這樣繞：問卷資料庫上有一條既有自動化「新問卷自動成立客戶資料」，
+ *  只要問卷多一筆就會自動建一張客戶卡。它擋不掉——relation 沒有「為空」條件，
+ *  checkbox 的「設為未勾選」對從未設定過的欄位不成立（2026-08-30 實測，
+ *  加了那個條件會連客人自己填表那條路一起弄壞）。
+ *  所以改成：讓它建卡，我們只補「編號」與「備註(含 LEADID)」。一個客人一張卡。
+ * ------------------------------------------------------------- */
+
+// 讀問卷頁的「客戶」關聯，回傳客戶卡 id（還沒建好就回空字串）
+function getSurveyCustomerId_(surveyPageId) {
+  const p = notionRequest_('GET', '/pages/' + surveyPageId, null);
+  const rel = p && p.properties && p.properties['客戶'] && p.properties['客戶'].relation;
+  return (rel && rel.length) ? rel[0].id : '';
+}
+
+// 輪詢等待自動化建卡（實測約 5 秒；這裡最多等 20 秒）
+function waitForAutomationCustomer_(surveyPageId) {
+  for (let i = 0; i < 5; i++) {
+    Utilities.sleep(4000);
+    try {
+      const id = getSurveyCustomerId_(surveyPageId);
+      if (id) return id;
+    } catch (e) { /* 查詢失敗就下一輪再試 */ }
+  }
+  return '';
+}
+
+// 把自動化建好的客戶卡補上編號、備註(含 LEADID)、正確的接觸日期與電話
+function finalizeCustomerCard_(customerPageId, rec, code) {
+  const properties = {
+    '名稱': { title: [{ text: { content: (code + '-' + rec.name).substring(0, 2000) } }] },
+    '狀態': { status: { name: '尚未聯絡' } },
+    '備註': { rich_text: [{ text: { content: buildCustomerNote_(rec) } }] }
+  };
+  // 自動化拿「觸發時間」當接觸日期＝跑同步的當下；改成線索實際送出的日期
+  if (rec.contactDate) properties['接觸日期'] = { date: { start: rec.contactDate } };
+  // 自動化照抄問卷的電話文字；這裡確保是補回前導 0 的版本
+  if (rec.phone) properties['聯絡電話'] = { phone_number: rec.phone };
+  return notionRequest_('PATCH', '/pages/' + customerPageId, { properties: properties });
+}
+
+// 補救用：自動化沒動靜時，自己建卡並把問卷連回去
+function attachCustomerToSurvey_(surveyPageId, customerPageId) {
+  return notionRequest_('PATCH', '/pages/' + surveyPageId, {
+    properties: { '客戶': { relation: [{ id: customerPageId }] } }
+  });
 }
 
 // 只有「被限流(429)」才重試；5xx 不重試（可能其實已建好，重試會變兩張）
@@ -1244,32 +1298,52 @@ function syncNewLeadsToNotion() {
 
     plan.plan.forEach(function (item) {
       const rec = item.rec, code = item.code;
-      let customerId = null;
 
-      // 第一步：建客戶卡。失敗 → 整筆沒進 CRM，計為失敗。
+      // ── 第一步：建問卷。不指定客戶，交給 Notion 的「新問卷自動成立客戶資料」去建卡。
+      //    （自己建卡＋自動化也建卡＝一個客人兩張，2026-08-30 實測過）
+      let surveyId = null;
       try {
-        customerId = withRetry_(function () { return createNotionCustomer_(rec, code); },
-                                '客戶卡 ' + rec.name);
-        Logger.log('新增客戶：' + code + '-' + rec.name);
+        surveyId = withRetry_(function () { return createSurveyRecord_(rec, null, warn); },
+                              '問卷 ' + rec.name);
+        Logger.log('新增問卷：' + rec.name);
       } catch (e) {
-        customerFailed.push('第 ' + item.rowNo + ' 列 ' + rec.name + '：' + String(e).slice(0, 200));
-        Logger.log('客戶卡建立失敗：' + rec.name + '｜' + e);
+        surveyFailed.push('第 ' + item.rowNo + ' 列 ' + rec.name + '：建問卷失敗，整筆未進 CRM｜' + String(e).slice(0, 200));
+        Logger.log('問卷建立失敗：' + rec.name + '｜' + e);
         Utilities.sleep(NOTION_SLEEP_MS);
         return;
       }
 
-      Utilities.sleep(NOTION_SLEEP_MS);
+      // ── 第二步：等自動化把客戶卡建好並回連
+      let customerId = waitForAutomationCustomer_(surveyId);
 
-      // 第二步：建問卷並連回客戶卡。
-      // 失敗不自動補建（問卷沒有自己的判重鍵，補建會每天重複長出問卷），
-      // 改為寫進通知信請人工處理。
+      // ── 第三步：等不到就自己補建一張並連回去（不讓線索卡在半路）
+      if (!customerId) {
+        try {
+          customerId = withRetry_(function () { return createNotionCustomer_(rec, code); },
+                                  '客戶卡 ' + rec.name);
+          attachCustomerToSurvey_(surveyId, customerId);
+          created.push(code + '-' + rec.name + '（自動化沒反應，已自行建卡）');
+          Logger.log('自動化未建卡，已自行補建：' + code + '-' + rec.name);
+        } catch (e) {
+          customerFailed.push('第 ' + item.rowNo + ' 列 ' + rec.name +
+            '：問卷已建立但客戶卡沒有，請人工補｜' + String(e).slice(0, 200));
+          Logger.log('補建客戶卡失敗：' + rec.name + '｜' + e);
+        }
+        Utilities.sleep(NOTION_SLEEP_MS);
+        return;
+      }
+
+      // ── 第四步：把自動化建的那張卡補上編號與備註（備註尾端的 LEADID 是防重複鑰匙）
       try {
-        withRetry_(function () { return createSurveyRecord_(rec, customerId, warn); },
-                   '問卷 ' + rec.name);
+        withRetry_(function () { return finalizeCustomerCard_(customerId, rec, code); },
+                   '補編號 ' + rec.name);
         created.push(code + '-' + rec.name);
+        Logger.log('新增客戶：' + code + '-' + rec.name);
       } catch (e) {
-        surveyFailed.push('第 ' + item.rowNo + ' 列 ' + code + '-' + rec.name + '：' + String(e).slice(0, 200));
-        Logger.log('問卷建立失敗（客戶卡已建立）：' + rec.name + '｜' + e);
+        // 卡已存在但沒編號沒 LEADID → 明天靠電話去重擋住，不會重複建，但要人工補編號
+        customerFailed.push('第 ' + item.rowNo + ' 列 ' + rec.name +
+          '：客戶卡已由 Notion 自動化建立，但補編號/備註失敗，請人工補上編號｜' + String(e).slice(0, 200));
+        Logger.log('補編號失敗：' + rec.name + '｜' + e);
       }
 
       Utilities.sleep(NOTION_SLEEP_MS);
