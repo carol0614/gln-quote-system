@@ -60,6 +60,17 @@ const HOUSE_FORM_LABELS_ZH = {
 // 施作範圍：會實際改變金額（局部只折主體 −20%），所以要看得見
 const SCOPE_LABELS_ZH = { full: '全室翻新', partial: '局部翻新' };
 
+// 案型中文。與 params.json 的 case_type label 同步（2026-08-31 分界由 25 年改成 20 年）。
+// 🔴 放在 A 區是刻意的：A 區的 sendNotification 與 B 區的 Notion 同步都要用它。
+//    放在 B 區的話，只替換 A 區就會得到一個 ReferenceError（實測過）。
+const CASE_TYPE_LABELS = {
+  new_house:     '新成屋 / 預售客變',
+  midage:        '新古屋（5–20 年，大樓/公寓）',
+  old_house:     '中古／老屋（20 年+，大樓/公寓）',
+  townhouse_mid: '透天（5–20 年）',
+  townhouse_old: '透天老屋（20 年+）'
+};
+
 // 落地頁診斷表頭
 const LANDING_HEADERS = [
   '時間戳記', '來源', '坪數', '屋齡', '房屋形態', '縣市',
@@ -270,16 +281,16 @@ function sendNotification(data) {
     noPrice
       ? `⭐ 這類案子（土地／自地自建／旅宿／商用）沒有估價模型，系統刻意不報價。\n   請設計師先了解基地與需求，勿套住宅單價。`
       : `估價區間：${rangeText}`,
-    noPrice ? `` : `預估總價：NT$ ${money(res.total)} 萬`,
-    noPrice ? `` : `每坪單價：${money(res.unitPrice)} 萬`,
-    noPrice ? `` : `信心度：${res.confidence}（分數 ${numCell(res.confidenceScore)}）`,
+    noPrice ? null : `預估總價：NT$ ${money(res.total)} 萬`,
+    noPrice ? null : `每坪單價：${money(res.unitPrice)} 萬`,
+    noPrice ? null : `信心度：${res.confidence}（分數 ${numCell(res.confidenceScore)}）`,
     ``,
     `客戶期待預算：${meta.budgetExpected || '未填'} 萬`,
     `入住時間：${meta.moveInMonth || '未填'}`,
     `需求描述：${meta.designNeeds || '未填'}`,
     ``,
     `→ Sheet 內全部欄位請查：https://docs.google.com/spreadsheets/d/${SHEET_ID}/edit`
-  ].join('\n');
+  ].filter(function (l) { return l !== null; }).join('\n');
 
   MailApp.sendEmail({ to: NOTIFY_EMAIL, subject, body });
 }
@@ -549,14 +560,6 @@ const OPT_CHANNEL = ['Facebook', 'Instragram', 'Threads', 'Youtube', '官網', '
 /* ---------------------------------------------------------------
  *  代碼 → 中文對照
  * ------------------------------------------------------------- */
-// 與 params.json 的 case_type label 同步（2026-08-31 分界由 25 年改成 20 年）
-const CASE_TYPE_LABELS = {
-  new_house:     '新成屋 / 預售客變',
-  midage:        '新古屋（5–20 年，大樓/公寓）',
-  old_house:     '中古／老屋（20 年+，大樓/公寓）',
-  townhouse_mid: '透天（5–20 年）',
-  townhouse_old: '透天老屋（20 年+）'
-};
 
 /* 「您的設計需求」的來源（2026-08-30 Carol 拍板：並存，不取代案型）
  *
