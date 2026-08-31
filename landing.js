@@ -197,8 +197,8 @@
   // 比照組（基準）：5 種房屋形態套用同一張表
   const BASE_PRICE_PER_PING = {
     new: [5,  9],   // 新成屋（< 5 年）
-    mid: [9,  13],  // 中古屋（5-25 年）
-    old: [11, 16]   // 老屋（≥ 25 年）
+    mid: [9,  13],  // 新古屋（5–20 年）
+    old: [11, 16]   // 中古／老屋（≥ 20 年）
   };
   // 透天倍率
   const TOWNHOUSE_MULT = 1.05;
@@ -214,9 +214,11 @@
     // 'commercial' / 'self-build' → 特殊處理
   };
 
+  // 分界與主表單的 deriveCaseType 一致（2026-08-31 由 25 年改成 20 年）。
+  // 兩邊不一致的話，20–24 年的房子在落地頁與完整表單會拿到互相矛盾的分類。
   function ageCategory(age) {
     if (age < 5) return 'new';
-    if (age < 25) return 'mid';
+    if (age < 20) return 'mid';
     return 'old';
   }
 

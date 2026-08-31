@@ -14,7 +14,7 @@
       { "key": "new_house",       "label": "新成屋 / 預售客變",     "multiplier": 0.80, "force_scale_one": true,  "kitchen_default": false, "bathroom_default": false, "window_default": false, "category": "apartment" },
       { "key": "midage",          "label": "新古屋（5–20 年，大樓/公寓）", "multiplier": 0.90, "category": "apartment" },
       { "key": "old_house",       "label": "中古／老屋（20 年+，大樓/公寓）",   "multiplier": 1.10, "category": "apartment" },
-      { "key": "townhouse_mid",   "label": "透天（5–20 年）",        "multiplier": 1.15, "category": "townhouse" },
+      { "key": "townhouse_mid",   "label": "透天（20 年以下）",        "multiplier": 1.15, "category": "townhouse" },
       { "key": "townhouse_old",   "label": "透天老屋（20 年+）",     "multiplier": 1.20, "category": "townhouse" }
     ]
   },
@@ -207,10 +207,10 @@
     "description": "結果頁分類顯示用：把 mainBody 拆成『基礎工程』與『裝修工程』。key 對應 caseType。",
     "main_body_split": {
       "new_house":     { "基礎工程_pct": 20, "裝修工程_pct": 75, "_label": "新成屋 / 預售客變" },
-      "midage":        { "基礎工程_pct": 45, "裝修工程_pct": 40, "_label": "中古屋 5-25 年" },
-      "old_house":     { "基礎工程_pct": 60, "裝修工程_pct": 30, "_label": "大樓老屋 25+ 年（Carol 真實案例 56%）" },
-      "townhouse_mid": { "基礎工程_pct": 50, "裝修工程_pct": 35, "_label": "透天 5-25 年（多外牆/屋頂/樓梯）" },
-      "townhouse_old": { "基礎工程_pct": 60, "裝修工程_pct": 25, "_label": "透天老屋 25+ 年（山腳路實案 56% 基礎 / 24% 裝修）" }
+      "midage":        { "基礎工程_pct": 45, "裝修工程_pct": 40, "_label": "新古屋 5–20 年" },
+      "old_house":     { "基礎工程_pct": 60, "裝修工程_pct": 30, "_label": "中古／老屋 20+ 年（Carol 真實案例 56%）" },
+      "townhouse_mid": { "基礎工程_pct": 50, "裝修工程_pct": 35, "_label": "透天 20 年以下（多外牆/屋頂/樓梯）" },
+      "townhouse_old": { "基礎工程_pct": 60, "裝修工程_pct": 25, "_label": "透天老屋 20+ 年（山腳路實案 56% 基礎 / 24% 裝修）" }
     },
     "_note": "2026-05-24 修正：原透天分配反向（基礎 35% / 裝修 51%）不符合真實案例。改依 Carol 實案重設：山腳路 32 年透天老屋 56% 基礎、明哲路 31 年大樓 56% 基礎。"
   },

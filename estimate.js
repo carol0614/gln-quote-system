@@ -355,11 +355,17 @@
       '智能家電':  round1(smart.amount),
       '廚房設備':  round1(kitchen),
       '衛浴設備':  round1(bathroom),
-      '窗戶':      round1(windowFee)
+      '窗戶':      round1(windowFee),
+      // 公寓加成也計入工程小計，這裡不列的話結果頁的分類加總會比工程小計
+      // 少一整筆（5／8／10 萬），而且沒有任何一列解釋差額跑去哪
+      '搬運清運':  round1(walkupSurcharge)
     };
 
     return {
       unitPrice: round2(unitPrice),
+      // 局部翻新時主體乘了 0.8，但 unitPrice 是折前的。結果頁若印折前單價，
+      // 客戶自己乘坪數會得到一個和「基礎＋裝修」對不起來的數字（實測差 69.5 萬）。
+      unitPriceEffective: round2(unitPrice * scopeMult),
       mainBody: round1(mainBody),
       aircon: round1(aircon),
       largeEquipmentTotal: round1(equip.total),
@@ -435,6 +441,11 @@
    * force_scale_one 與「建商已附廚衛」的預設，套到透天新建會低估。
    */
   function deriveCaseType(houseForm, age) {
+    // 土地／其他沒有對應的住宅案型。回空字串而不是硬塞一個，
+    // 否則土地案會在 Sheet 的「案型」欄與 Notion 的【案型】顯示
+    // 「新成屋 / 預售客變」這種客戶從來沒選過、也不成立的值。
+    // 這兩種一定走 needsConsult 分流，不會進 estimate()。
+    if (houseForm === 'land' || houseForm === 'other') return '';
     const a = Number.isFinite(age) ? age : 0;
     if (houseForm === 'townhouse') return a < 20 ? 'townhouse_mid' : 'townhouse_old';
     if (a < 5)  return 'new_house';

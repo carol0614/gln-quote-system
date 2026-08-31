@@ -25,7 +25,9 @@ const NOTIFY_EMAIL       = 'carol@goodlivingnotes.com';
 // ====================================
 
 // 主站完整表單表頭
-// ⚠️ 新欄位請加在「完整 JSON」之前（最末），勿插中間以免錯位既有資料
+// ⚠️ 新欄位一律加在陣列最尾端（「完整 JSON」之後），勿插中間以免錯位既有資料。
+//    2026-08-31 修正：舊註解寫「加在完整 JSON 之前」是錯的——ensureHeaders()
+//    發現表頭不同會整列覆寫，但既有資料列不會跟著搬，插在中間會讓舊資料整排錯開。
 const HEADERS = [
   '時間戳記', 'Email', '姓名', '電話', '案型', '屋齡', '坪數', '縣市',
   '預估區間下限(萬)', '預估區間上限(萬)', '預估總價(萬)', '每坪單價(萬)',
@@ -42,7 +44,11 @@ const HEADERS = [
   '房屋型態', '施作範圍'
 ];
 
-// 房屋型態：大樓與公寓的差別在無電梯搬運成本，caseType 看不出來，所以獨立存一欄
+// 房屋型態（主站完整表單用）
+// 🔴 與 FORM_LABELS（落地頁）**同名不同義**，不可互換：
+//    落地頁 houseForm='apartment' ＝ 公寓（5 層以下、無電梯）
+//    主表單 houseForm='apartment' ＝ 大樓（有電梯），無電梯的是 'apartment_walkup'
+//    兩者各自綁死在 handleLandingLead / buildRow，別把任一張表拿去對另一邊的值。
 const HOUSE_FORM_LABELS_ZH = {
   apartment:        '大樓',
   apartment_walkup: '公寓（無電梯）',
@@ -234,7 +240,16 @@ function sendNotification(data) {
   const res  = data.result || {};
   const range = res.clientRange || [null, null];
 
-  const subject = `[GLN 新線索] ${meta.name || '匿名'}・${inp.county || ''}・${inp.ping || '?'} 坪・NT$ ${range[0]}-${range[1]} 萬`;
+  // 專人評估的線索（土地／自地自建／旅宿／商用）刻意不估價，result 各欄是 null。
+  // 沒有這一段的話，主旨會變成「NT$ null-null 萬」、內文一整排 null——
+  // 而這些正好是單價最高、最不該被忽略的線索。
+  const noPrice = (res.total === null || res.total === undefined || res.total === '');
+  const money = (v, unit) => (v === null || v === undefined || v === '') ? '—' : (v + (unit || ''));
+  const rangeText = noPrice ? '（不估價，需專人評估）' : `NT$ ${range[0]} – ${range[1]} 萬`;
+
+  const subject = noPrice
+    ? `[GLN 新線索・需專人評估] ${meta.name || '匿名'}・${inp.county || ''}・${numCell(inp.ping) || '?'} 坪・${HOUSE_FORM_LABELS_ZH[inp.houseForm] || ''}${meta.designType ? '／' + meta.designType : ''}`
+    : `[GLN 新線索] ${meta.name || '匿名'}・${inp.county || ''}・${inp.ping || '?'} 坪・NT$ ${range[0]}-${range[1]} 萬`;
   const body = [
     `📋 新預算分配表線索進來了`,
     ``,
@@ -244,19 +259,24 @@ function sendNotification(data) {
     `LINE ID：${meta.lineId || '（未填，後續主動引導加好友）'}`,
     `偏好聯絡：${meta.contactPref || ''}`,
     ``,
-    `案型：${inp.caseType || ''}（屋齡 ${numCell(inp.age)} 年）`,
+    `房屋型態：${HOUSE_FORM_LABELS_ZH[inp.houseForm] || inp.houseForm || ''}`,
+    `施作範圍：${SCOPE_LABELS_ZH[inp.scope] || inp.scope || ''}`,
+    `設計需求：${meta.designType || ''}`,
+    `案型：${CASE_TYPE_LABELS[inp.caseType] || inp.caseType || '（不適用，需專人評估）'}（屋齡 ${numCell(inp.age)} 年）`,
     `坪數：${numCell(inp.ping)}`,
     `縣市：${inp.county || ''}`,
     `地址：${meta.address || ''}`,
     ``,
-    `估價區間：NT$ ${range[0]} – ${range[1]} 萬`,
-    `預估總價：NT$ ${res.total} 萬`,
-    `每坪單價：${res.unitPrice} 萬`,
-    `信心度：${res.confidence}（分數 ${res.confidenceScore}）`,
+    noPrice
+      ? `⭐ 這類案子（土地／自地自建／旅宿／商用）沒有估價模型，系統刻意不報價。\n   請設計師先了解基地與需求，勿套住宅單價。`
+      : `估價區間：${rangeText}`,
+    noPrice ? `` : `預估總價：NT$ ${money(res.total)} 萬`,
+    noPrice ? `` : `每坪單價：${money(res.unitPrice)} 萬`,
+    noPrice ? `` : `信心度：${res.confidence}（分數 ${numCell(res.confidenceScore)}）`,
     ``,
     `客戶期待預算：${meta.budgetExpected || '未填'} 萬`,
     `入住時間：${meta.moveInMonth || '未填'}`,
-    `設計需求：${meta.designNeeds || '未填'}`,
+    `需求描述：${meta.designNeeds || '未填'}`,
     ``,
     `→ Sheet 內全部欄位請查：https://docs.google.com/spreadsheets/d/${SHEET_ID}/edit`
   ].join('\n');
@@ -423,11 +443,14 @@ function setupSummarySheet() {
   sheet.getRange('P1').setFormula(flagFormula);
 
   // ③ 分級（Q1）— 依 2026 目標客戶分級表
-  const gradeFormula = '={"🎯 分級"; ARRAYFORMULA(IF(A2:A="", "", IF(J2:J>=1000, "🚨 必轉 Carol", IF(((E2:E="new_house")*(J2:J<100))+(((E2:E<>"new_house")*(E2:E<>""))*(J2:J<150))>=1, "D 轉 GLV", IF(J2:J<400, "C 訓練組", IF(P2:P>=2, "B 必轉設計總監", IF(J2:J>=700, "A+ 頂級", "A 主力")))))))}';
+  // ⚠️ J（預估總價）留白＝專人評估線索（土地／自地自建／旅宿／商用），不是便宜案子。
+  //    Sheets 會把空白當 0，沒有第一道 J2:J="" 的話會被判成「D 轉 GLV → 婉拒」，
+  //    等於系統自動婉拒單價最高的那幾類。2026-08-31 補。
+  const gradeFormula = '={"🎯 分級"; ARRAYFORMULA(IF(A2:A="", "", IF(J2:J="", "S 專人評估", IF(J2:J>=1000, "🚨 必轉 Carol", IF(((E2:E="new_house")*(J2:J<100))+(((E2:E<>"new_house")*(E2:E<>""))*(J2:J<150))>=1, "D 轉 GLV", IF(J2:J<400, "C 訓練組", IF(P2:P>=2, "B 必轉設計總監", IF(J2:J>=700, "A+ 頂級", "A 主力"))))))))}';
   sheet.getRange('Q1').setFormula(gradeFormula);
 
   // ④ 建議行動（R1）
-  const actionFormula = '={"🚦 建議行動"; ARRAYFORMULA(IF(A2:A="", "", IF(Q2:Q="🚨 必轉 Carol", "Carol／Hank 24h 內親自聯絡", IF(Q2:Q="B 必轉設計總監", "設計總監 + Carol 預先過案", IF(Q2:Q="A+ 頂級", "主力設計師 24h 內接洽 + 預約丈量", IF(Q2:Q="A 主力", "主力設計師 48h 內接洽", IF(Q2:Q="C 訓練組", "訓練組設計師 72h 內接洽", IF(Q2:Q="D 轉 GLV", "婉拒並推 GLV 系統櫃方案", "—"))))))))}';
+  const actionFormula = '={"🚦 建議行動"; ARRAYFORMULA(IF(A2:A="", "", IF(Q2:Q="S 專人評估", "設計師 24h 內接洽，先了解基地與需求，勿套住宅單價", IF(Q2:Q="🚨 必轉 Carol", "Carol／Hank 24h 內親自聯絡", IF(Q2:Q="B 必轉設計總監", "設計總監 + Carol 預先過案", IF(Q2:Q="A+ 頂級", "主力設計師 24h 內接洽 + 預約丈量", IF(Q2:Q="A 主力", "主力設計師 48h 內接洽", IF(Q2:Q="C 訓練組", "訓練組設計師 72h 內接洽", IF(Q2:Q="D 轉 GLV", "婉拒並推 GLV 系統櫃方案", "—")))))))))}';
   sheet.getRange('R1').setFormula(actionFormula);
 
   // 標題列樣式
@@ -632,6 +655,11 @@ const LEAD_COL_ALIASES = {
   addr:     ['地址', '聯絡地址'],
   photos:   ['照片數'],
   line:     ['LINE ID', 'Line ID', 'LINE_ID', 'LineID'],
+  // 2026-08-31 新增的兩欄。⚠️「施作範圍」與既有的「服務範圍」（scope）是**不同概念**：
+  //    施作範圍＝全室／局部（會改金額）；服務範圍＝設計/施工/軟裝（決定「您需要的服務」）。
+  //    colIdx_ 是精確字串比對，兩者不會互撞，但別把 key 取一樣。
+  houseForm:  ['房屋型態'],
+  workScope:  ['施作範圍'],
   raw:      ['完整 JSON', '完整JSON']
 };
 
@@ -949,6 +977,8 @@ function mapRowToRecord_(row, ctx) {
       startMonth: txt_(row, ctx, 'start'),
       design: txt_(row, ctx, 'design'),
       designType: txt_(row, ctx, 'designType'),   // 網站新增那題；欄位不存在時為空字串
+      houseForm: txt_(row, ctx, 'houseForm'),     // 大樓／公寓（無電梯）／透天／土地／其他
+      workScope: txt_(row, ctx, 'workScope'),     // 全室翻新／局部翻新——局部會讓主體 −20%
       avoid: txt_(row, ctx, 'avoid'),
       like: txt_(row, ctx, 'like'),
       members: txt_(row, ctx, 'members'),
@@ -992,6 +1022,9 @@ function buildCustomerNote_(rec) {
   if (!isNaN(rec.estMid)) n.push('系統預估 ' + rec.estMid + ' 萬' + (rec.conf ? '（' + rec.conf + '）' : ''));
   if (rec.budgetRaw) n.push('期待 ' + rec.budgetRaw + ' 萬' + (rec.flex ? '/' + rec.flex : ''));
   if (rec.pref) n.push('偏好' + rec.pref);
+  if (rec.houseForm) n.push(rec.houseForm);
+  // 局部翻新的預估已折 20%，不寫出來的話設計師會以為那是全室的價
+  if (rec.workScope && rec.workScope.indexOf('局部') === 0) n.push('局部翻新（估價已折 20%）');
   rec.flags.forEach(f => n.push(f));
   let note = n.join('｜');
   // LEADID 必須在截斷之後才接上，否則長備註會把防重複鑰匙切掉
@@ -1083,6 +1116,9 @@ function createSurveyRecord_(rec, customerPageId, warnBucket) {
 
   // 設計需求描述（案型中文放第一行，確保案型資訊不流失）
   const dn = [];
+  if (rec.houseForm)  dn.push('【房屋型態】' + rec.houseForm);
+  if (rec.workScope)  dn.push('【施作範圍】' + rec.workScope +
+                              (rec.workScope.indexOf('局部') === 0 ? '（主體已折 20%）' : ''));
   if (rec.caseTypeCn) dn.push('【案型】' + rec.caseTypeCn);
   if (rec.design)     dn.push('【設計需求】' + rec.design);
   if (rec.avoid)      dn.push('【想避開】' + rec.avoid);
@@ -1168,14 +1204,18 @@ function getSurveyCustomerId_(surveyPageId) {
   return (rel && rel.length) ? rel[0].id : '';
 }
 
-// 輪詢等待自動化建卡（實測約 5 秒；這裡最多等 20 秒）
+// 輪詢等待自動化建卡。
+// 🔴 別把 sleep 放在查詢之前：那樣連自動化秒回的情況也要無條件先付 4 秒，
+//    每筆固定 +4 秒會讓每日同步很快撞到 Apps Script 的 6 分鐘上限（逾時不會寄信）。
+//    改成「先查一次，沒有才退避等待」，退避間隔逐步拉長，總等待上限仍約 20 秒。
+const AUTOMATION_WAIT_MS = [1500, 2500, 4000, 5000, 7000];
 function waitForAutomationCustomer_(surveyPageId) {
-  for (let i = 0; i < 5; i++) {
-    Utilities.sleep(4000);
+  for (let i = 0; i <= AUTOMATION_WAIT_MS.length; i++) {
     try {
       const id = getSurveyCustomerId_(surveyPageId);
       if (id) return id;
     } catch (e) { /* 查詢失敗就下一輪再試 */ }
+    if (i < AUTOMATION_WAIT_MS.length) Utilities.sleep(AUTOMATION_WAIT_MS[i]);
   }
   return '';
 }
@@ -1191,6 +1231,12 @@ function finalizeCustomerCard_(customerPageId, rec, code) {
   if (rec.contactDate) properties['接觸日期'] = { date: { start: rec.contactDate } };
   // 自動化照抄問卷的電話文字；這裡確保是補回前導 0 的版本
   if (rec.phone) properties['聯絡電話'] = { phone_number: rec.phone };
+  // 下面三欄目前是 Notion 自動化幫忙從問卷抄過來的（2026-08-31 實查 1350 那張卡確認有值）。
+  // 但那是「自動化的欄位對應」這個看不見的相依——它一被改動，這三欄會靜靜地消失，
+  // 而『電子信箱』還是去重鑰匙之一。同值覆寫沒有副作用，這裡自己補一次比較保險。
+  setIf_(properties, '電子信箱', rec.email ? { email: rec.email } : null);
+  setIf_(properties, 'Line ID', rec.lineId ? { rich_text: rt_(rec.lineId) } : null);
+  setIf_(properties, '聯絡地址(需確認)', rec.location ? { rich_text: rt_(rec.location) } : null);
   return notionRequest_('PATCH', '/pages/' + customerPageId, { properties: properties });
 }
 
@@ -1341,8 +1387,23 @@ function syncNewLeadsToNotion() {
                               '問卷 ' + rec.name);
         Logger.log('新增問卷：' + rec.name);
       } catch (e) {
-        surveyFailed.push('第 ' + item.rowNo + ' 列 ' + rec.name + '：建問卷失敗，整筆未進 CRM｜' + String(e).slice(0, 200));
+        // 問卷是第一步，它失敗原本會讓整筆線索蒸發（連客戶卡都沒有）。
+        // v2 是先建客戶卡，失敗代價只有「少一筆問卷」。這裡補回那個保底：
+        // 問卷建不起來時至少把客戶卡建出來，人不會不知道有這個客人。
+        const surveyErr = String(e).slice(0, 200);
         Logger.log('問卷建立失敗：' + rec.name + '｜' + e);
+        try {
+          const fallbackId = withRetry_(function () { return createNotionCustomer_(rec, code); },
+                                        '保底客戶卡 ' + rec.name);
+          surveyFailed.push('第 ' + item.rowNo + ' 列 ' + rec.name +
+            '：建問卷失敗，已保底建出客戶卡 ' + code + '-' + rec.name + '（問卷需人工補）｜' + surveyErr);
+          Logger.log('已保底建出客戶卡：' + code + '-' + rec.name + '（id ' + fallbackId + '）');
+        } catch (e2) {
+          surveyFailed.push('第 ' + item.rowNo + ' 列 ' + rec.name +
+            '：建問卷失敗，保底建客戶卡也失敗，整筆未進 CRM｜' + surveyErr +
+            '｜保底：' + String(e2).slice(0, 200));
+          Logger.log('保底客戶卡也失敗：' + rec.name + '｜' + e2);
+        }
         Utilities.sleep(NOTION_SLEEP_MS);
         return;
       }
@@ -1356,8 +1417,12 @@ function syncNewLeadsToNotion() {
           customerId = withRetry_(function () { return createNotionCustomer_(rec, code); },
                                   '客戶卡 ' + rec.name);
           attachCustomerToSurvey_(surveyId, customerId);
-          created.push(code + '-' + rec.name + '（自動化沒反應，已自行建卡）');
-          Logger.log('自動化未建卡，已自行補建：' + code + '-' + rec.name);
+          // 不進 created：等 20 秒等不到不代表自動化不會建，只代表它比我們慢。
+          // 它晚一步建出來就是「一個客人兩張卡」——正是這次改版要消滅的東西。
+          // 所以列進 warn 讓人去看一眼，而不是報「已完成」讓人以為沒事。
+          warn.push(code + '-' + rec.name + '：等 20 秒自動化沒反應，已自行建卡。' +
+                    '⚠️ 若自動化事後才跑完，這位客人會有兩張卡，請到客戶資料庫確認並刪掉沒有編號的那張');
+          Logger.log('自動化未建卡，已自行補建（可能重複）：' + code + '-' + rec.name);
         } catch (e) {
           customerFailed.push('第 ' + item.rowNo + ' 列 ' + rec.name +
             '：問卷已建立但客戶卡沒有，請人工補｜' + String(e).slice(0, 200));
@@ -1395,20 +1460,26 @@ function syncNewLeadsToNotion() {
   if (warn.length)    Logger.log('選項守門：\n' + warn.join('\n'));
 
   // 只有真的有事發生才寄信（略過不寄，否則測試資料會天天寄一封一樣的）
-  if (created.length || bad) {
+  if (created.length || bad || warn.length) {
     try {
       MailApp.sendEmail({
         to: NOTIFY_EMAIL,
-        subject: (bad ? '🔴 ' : '') + '[Notion 客戶同步] 完成 ' + created.length + '／失敗 ' + bad,
+        subject: (bad ? '🔴 ' : (warn.length ? '⚠️ ' : '')) +
+                 '[Notion 客戶同步] 完成 ' + created.length + '／失敗 ' + bad +
+                 (warn.length ? '／待確認 ' + warn.length : ''),
         body: [
-          bad ? '🔴 需要人工處理' : '',
-          customerFailed.length ? '■ 客戶卡建立失敗，整筆沒進 CRM（' + customerFailed.length + '）\n' + customerFailed.join('\n') : '',
-          surveyFailed.length ? '■ 客戶卡已建立，但問卷沒建成（' + surveyFailed.length + '）\n請手動在該客戶卡下補一筆問卷。系統不會自動重試，以免長出重複問卷。\n' + surveyFailed.join('\n') : '',
+          bad ? '🔴 需要人工處理' : (warn.length ? '⚠️ 有需要你看一眼的項目' : ''),
+          customerFailed.length ? '■ 問卷已建立，但客戶卡沒補好（' + customerFailed.length + '）\n' +
+            '問卷紀錄已經在 Notion 裡了。請到客戶資料庫找那位客人（可能已由自動化建卡但缺編號），\n' +
+            '⚠️ 補之前先搜尋姓名／電話，確認卡不存在再建，否則會變成一個客人兩張卡。\n' + customerFailed.join('\n') : '',
+          surveyFailed.length ? '■ 建問卷失敗（' + surveyFailed.length + '）\n' +
+            '這一筆什麼都沒建（問卷是第一步，它失敗就整筆中止）。請人工從 Sheet 補建，\n' +
+            '或修掉原因後等明天的排程重跑——這筆沒有留痕，明天會被當成新線索重新處理。\n' + surveyFailed.join('\n') : '',
           '',
           '■ 已完成（' + created.length + '）',
           created.join('\n') || '（無）',
           '',
-          warn.length ? '■ 選項守門（該欄已留空，未污染資料庫選項）\n' + warn.join('\n') : '',
+          warn.length ? '■ 待確認（選項守門／可能重複的客戶卡）\n' + warn.join('\n') : '',
           '',
           '■ 本次略過（' + skipped.length + '，多為測試資料）',
           skipped.join('\n') || '（無）'

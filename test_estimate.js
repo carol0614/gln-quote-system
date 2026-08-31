@@ -387,6 +387,44 @@ const behaviours = [
     }
   },
   {
+    // 上線前審查抓到：公寓加成計進工程小計卻沒進 categoryBreakdown，
+    // 結果頁的分類長條加總會比工程小計少一整筆（5／8／10 萬），沒有任何一列解釋差額
+    name: '分類加總 ＝ 工程小計（四種 施作範圍 × 房屋型態 組合都要對得起來）',
+    run: () => {
+      const B = { ...BASE, caseType: 'midage', age: 18, ping: 28, county: '新北', hasKitchen: true };
+      return [['full','apartment'],['partial','apartment'],
+              ['full','apartment_walkup'],['partial','apartment_walkup']].every(([scope, houseForm]) => {
+        const r = estimate(params, { ...B, scope, houseForm });
+        const sum = Object.values(r.categoryBreakdown).reduce((a, b) => a + b, 0);
+        return Math.abs(sum - r.engineeringSubtotal) < 1.5;   // 只容許各項 round 的誤差
+      });
+    }
+  },
+  {
+    // 上線前審查抓到：局部翻新折的是主體，但結果頁印折前單價，
+    // 客戶自己「每坪單價 × 坪數」會得到一個和分類長條對不起來的數字
+    name: '每坪單價（折後）× 坪數 ＝ 主體工程',
+    run: () => {
+      const B = { ...BASE, ping: 28, hasKitchen: true };
+      return [['full','apartment'],['partial','apartment_walkup']].every(([scope, houseForm]) => {
+        const r = estimate(params, { ...B, scope, houseForm });
+        return Math.abs(r.unitPriceEffective * 28 - r.mainBody) < 0.5;
+      });
+    }
+  },
+  {
+    // 上線前審查抓到：土地／其他被硬塞一個住宅案型，
+    // 於是土地案會在 Sheet 的「案型」欄與 Notion 顯示「新成屋 / 預售客變」
+    name: 'deriveCaseType：土地／其他回空字串，不捏造住宅案型',
+    run: () => deriveCaseType('land', 0)   === ''
+             && deriveCaseType('land', 30)  === ''
+             && deriveCaseType('other', 3)  === ''
+             && deriveCaseType('other', 50) === ''
+             // 其餘型態不受影響
+             && deriveCaseType('apartment', 30) === 'old_house'
+             && deriveCaseType('townhouse', 30) === 'townhouse_old'
+  },
+  {
     // 沒有估價模型的案子要走留資，不能硬套住宅係數報一個誤導的數字
     name: 'needsConsult：土地/其他型態、自地自建/旅宿/商用 → true，一般住宅 → false',
     run: () => needsConsult('land', '中古、老屋翻新')  === true
