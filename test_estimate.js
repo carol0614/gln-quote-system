@@ -10,7 +10,7 @@ const path = require('path');
 const params = JSON.parse(
   fs.readFileSync(path.join(__dirname, 'params.json'), 'utf-8')
 );
-const { estimate } = require('./estimate.js');
+const { estimate, deriveCaseType } = require('./estimate.js');
 
 const cases = [
   {
@@ -308,6 +308,47 @@ const behaviours = [
     run: () => {
       const r = estimate(params, { ...BASE, largeEquipment: ['其他：中央除塵', 'nope'] });
       return Number.isFinite(r.total) && r.largeEquipmentTotal === 0;
+    }
+  },
+  {
+    // 表單移除「案型」5 張卡後，caseType 改由「房屋型態 × 屋齡」推導。
+    // 推歪＝整份估價用錯係數，所以五種組合與兩個斷點都釘住。
+    name: 'deriveCaseType：五種組合各一條',
+    run: () => deriveCaseType('apartment', 2)  === 'new_house'
+             && deriveCaseType('apartment', 12) === 'midage'
+             && deriveCaseType('apartment', 40) === 'old_house'
+             && deriveCaseType('townhouse', 12) === 'townhouse_mid'
+             && deriveCaseType('townhouse', 40) === 'townhouse_old'
+  },
+  {
+    name: 'deriveCaseType：斷點 4/5 年與 24/25 年',
+    run: () => deriveCaseType('apartment', 4)  === 'new_house'      // 4 年還算新成屋
+             && deriveCaseType('apartment', 5)  === 'midage'         // 5 年起轉中古
+             && deriveCaseType('apartment', 24) === 'midage'
+             && deriveCaseType('apartment', 25) === 'old_house'      // 25 年起算老屋
+             && deriveCaseType('townhouse', 24) === 'townhouse_mid'
+             && deriveCaseType('townhouse', 25) === 'townhouse_old'
+  },
+  {
+    // 透天沒有 new_house：params 沒有 townhouse_new，而 new_house 帶
+    // force_scale_one 與「建商已附廚衛」的預設，套到透天新建會低估。
+    name: 'deriveCaseType：透天再新也不套 new_house',
+    run: () => deriveCaseType('townhouse', 0) === 'townhouse_mid'
+             && deriveCaseType('townhouse', 1) === 'townhouse_mid'
+  },
+  {
+    // 沒選房屋型態／屋齡填 NaN 時不能丟例外，也不能算出 undefined 餵給 estimate()
+    name: 'deriveCaseType：房屋型態未選、屋齡 NaN 都要有合法回傳',
+    run: () => {
+      const keys = Object.keys(params.case_type.options.reduce(
+        (m, o) => (m[o.key] = 1, m), {}));
+      const cases = [
+        deriveCaseType(undefined, 30),
+        deriveCaseType('apartment', NaN),
+        deriveCaseType(undefined, NaN)
+      ];
+      return cases.every(k => keys.indexOf(k) !== -1)
+          && cases.every(k => Number.isFinite(estimate(params, { ...BASE, caseType: k }).total));
     }
   }
 ];

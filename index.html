@@ -430,37 +430,26 @@
         </div>
       </fieldset>
 
-      <!-- ─── A. 案型與屋齡（v3：案型參數承擔屋齡折扣） ─── -->
+      <!-- ─── A. 房屋型態、設計需求與屋齡 ─── -->
+      <!-- 原本這裡有 5 張「案型」卡，和下面的「設計需求」問到同一件事，
+           而且可以選出自相矛盾的組合（案型＝新成屋 ＋ 設計需求＝老屋翻新）。
+           案型本質 ＝ 屋齡 band × (大樓公寓｜透天)，屋齡已經必填，
+           所以只留「房屋型態」這一個 bit，案型改由 deriveCaseType() 推導。 -->
       <fieldset class="step active" data-step="1">
-        <legend>A. 案型、設計需求與屋齡</legend>
-        <p class="step-hint">不同案型的工程範疇不同，屋齡也會影響工項範圍。</p>
+        <legend>A. 房屋型態、設計需求與屋齡</legend>
+        <p class="step-hint">房屋型態與屋齡會決定工程範疇，我們據此判定案型。</p>
 
-        <h4 class="sub-block-title sub-block-first">案型 <span class="req">*</span><span class="req-note">必選 1 項</span></h4>
+        <h4 class="sub-block-title sub-block-first">房屋型態 <span class="req">*</span><span class="req-note">必選 1 項</span></h4>
         <div class="case-type-grid">
           <label class="case-card">
-            <input type="radio" name="caseType" value="new_house" required>
-            <span class="case-title">新成屋 / 預售客變</span>
-            <span class="case-desc">5 年內，建商已附廚房／衛浴</span>
+            <input type="radio" name="houseForm" value="apartment" required>
+            <span class="case-title">大樓 / 公寓</span>
+            <span class="case-desc">電梯大樓、華廈、無電梯公寓</span>
           </label>
           <label class="case-card">
-            <input type="radio" name="caseType" value="midage" required>
-            <span class="case-title">中古屋（5–25 年）</span>
-            <span class="case-desc">大樓 / 公寓</span>
-          </label>
-          <label class="case-card">
-            <input type="radio" name="caseType" value="old_house" required>
-            <span class="case-title">老屋（25 年+）</span>
-            <span class="case-desc">大樓 / 公寓</span>
-          </label>
-          <label class="case-card">
-            <input type="radio" name="caseType" value="townhouse_mid" required>
-            <span class="case-title">透天（5–25 年）</span>
+            <input type="radio" name="houseForm" value="townhouse" required>
+            <span class="case-title">透天</span>
             <span class="case-desc">樓層、外牆、屋頂變數多</span>
-          </label>
-          <label class="case-card">
-            <input type="radio" name="caseType" value="townhouse_old" required>
-            <span class="case-title">透天老屋（25 年+）</span>
-            <span class="case-desc">透天 + 老屋疊加，建議現場勘查</span>
           </label>
         </div>
 
@@ -486,6 +475,7 @@
           <div class="field">
             <label>屋齡（年）<span class="req">*</span></label>
             <input type="number" name="age" min="0" max="100" required>
+            <p class="field-hint">案型（新成屋／中古屋／老屋）會依屋齡與房屋型態自動判定。</p>
           </div>
           <div class="field">
             <label>樓層數（透天用）</label>

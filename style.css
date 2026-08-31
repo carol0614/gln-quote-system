@@ -554,6 +554,15 @@ textarea { resize: vertical; min-height: 60px; }
 .result-row:last-child { border-bottom: none; }
 .result-row .label { color: var(--color-ink-soft); }
 .result-row .value { font-family: var(--font-ibarra); color: var(--color-ink); }
+/* 摘要列的補充說明（例：案型是推導出來的，不是客戶選的）*/
+.result-row .row-note {
+  display: block;
+  font-size: 0.78rem;
+  opacity: 0.65;
+  margin-top: 1px;
+  text-wrap: pretty;
+  word-break: keep-all;
+}
 .result-row.total {
   font-weight: 500;
   font-size: 1.1rem;

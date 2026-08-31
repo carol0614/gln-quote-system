@@ -7,6 +7,13 @@
   'use strict';
 
   // ────────────────────────────────────────────────
+  // 案型推導（實作在 estimate.js，好讓 test_estimate.js 測得到）
+  // 表單不再直接問案型：它和「設計需求」問到同一件事，也可能被選出
+  // 自相矛盾的組合。改由「房屋型態 × 屋齡」推導後餵給 estimate()。
+  // ────────────────────────────────────────────────
+  const deriveCaseType = GLNEstimate.deriveCaseType;
+
+  // ────────────────────────────────────────────────
   // 線索回傳端點（GAS Web App URL）
   // 部署完 Apps Script 後把 URL 貼到 web/config.json 的 leadEndpoint 欄位。
   // 空字串 = 不送（local dev 預設）。
@@ -73,7 +80,7 @@
   // 必填 / 選填對照表 — validateStep 與 submit 共用同一份，避免兩邊各寫一套
   // ────────────────────────────────────────────────
   const STEP_TITLES = {
-    1: 'A. 案型、設計需求與屋齡',
+    1: 'A. 房屋型態、設計需求與屋齡',
     2: 'B. 物件資訊',
     3: 'C. 屋況勾選',
     4: 'D. 廚衛配置與窗戶',
@@ -87,7 +94,7 @@
   // 真必填＝少了就算不出預算分配（或法遵必要）。順序＝檢查順序。
   // min / max：表單掛了 novalidate，瀏覽器不會擋，範圍一律由這裡把關。
   const REQUIRED_FIELDS = [
-    { step: 1, name: 'caseType',  label: '案型',        type: 'radio' },
+    { step: 1, name: 'houseForm', label: '房屋型態',    type: 'radio' },
     { step: 1, name: 'age',       label: '屋齡',        type: 'number', min: 0, max: 100, rangeMsg: '請填 0–100 之間的屋齡' },
     { step: 1, name: 'designType', label: '設計需求', type: 'select' },
     { step: 2, name: 'county',    label: '所在縣市',    type: 'select' },
@@ -328,8 +335,9 @@
   let kitchenForcedByLock = false;
   let kitchenPreLockValue = '';
   function autoLockKitchenByAge() {
-    const caseType = fullForm.querySelector('input[name="caseType"]:checked')?.value;
     const age = parseInt(fullForm.age.value, 10);
+    const caseType = deriveCaseType(
+      fullForm.querySelector('input[name="houseForm"]:checked')?.value, age);
     const kitchenYes = fullForm.querySelector('input[name="kitchen"][value="yes"]');
     const kitchenNo  = fullForm.querySelector('input[name="kitchen"][value="no"]');
     if (!kitchenYes || !kitchenNo) return;
@@ -351,7 +359,7 @@
       }
     }
   }
-  fullForm.querySelectorAll('input[name="caseType"]').forEach(r =>
+  fullForm.querySelectorAll('input[name="houseForm"]').forEach(r =>
     r.addEventListener('change', autoLockKitchenByAge));
   fullForm.age.addEventListener('change', autoLockKitchenByAge);
 
@@ -416,16 +424,6 @@
   });
 
   // ────────────────────────────────────────────────
-  // 推斷 caseType（給快速模式用）
-  // ────────────────────────────────────────────────
-  function deriveCaseType(houseType, age) {
-    if (houseType === '預售屋' || houseType === '新成屋') return 'new_house';
-    if (houseType === '透天') return age >= 25 ? 'townhouse_old' : 'townhouse_mid';
-    // 公寓華廈 / 中古屋 / 大樓
-    return age >= 25 ? 'old_house' : 'midage';
-  }
-
-  // ────────────────────────────────────────────────
   // 收集表單資料 → estimate inputs
   // ────────────────────────────────────────────────
   // collectQuickInputs 已移除（quick form 改為 landing.html）
@@ -434,8 +432,9 @@
     const f = fullForm;
     const conditions = Array.from(f.querySelectorAll('input[name="cond"]:checked')).map(c => c.value);
     const largeEquipment = Array.from(f.querySelectorAll('input[name="equip"]:checked')).map(c => c.value);
-    const caseType = f.querySelector('input[name="caseType"]:checked')?.value || 'midage';
     const age = parseInt(f.age.value, 10);
+    const caseType = deriveCaseType(
+      f.querySelector('input[name="houseForm"]:checked')?.value, age);
 
     const val = (name) => (f.elements[name] ? f.elements[name].value : '');
 
@@ -820,7 +819,7 @@
       <!-- ② 你的房子摘要 -->
       <div class="result-section">
         <h4>您的房屋摘要</h4>
-        <div class="result-row"><span class="label">案型</span><span class="value">${caseLabel}</span></div>
+        <div class="result-row"><span class="label">案型<span class="row-note">依屋齡與房屋型態判定</span></span><span class="value">${caseLabel}</span></div>
         <div class="result-row"><span class="label">屋齡 / 坪數</span><span class="value">${inputs.age} 年　·　${inputs.ping} 坪</span></div>
         <div class="result-row"><span class="label">所在區域</span><span class="value">${inputs.county}</span></div>
         <div class="result-row"><span class="label">屋況</span><span class="value">${conditionLabels}</span></div>

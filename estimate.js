@@ -152,7 +152,8 @@
     // 案型
     const caseScore = f.case_type[inputs.caseType] || 0;
     score += caseScore;
-    reasons.push({ factor: '案型', detail: labelOf(params.case_type, inputs.caseType), score: caseScore });
+    // 表單不再直接問案型，是由「房屋型態 × 屋齡」推導的——標註出來，免得客戶疑惑「我沒選過這個」
+    reasons.push({ factor: '案型（依屋齡與房屋型態判定）', detail: labelOf(params.case_type, inputs.caseType), score: caseScore });
 
     // 屋況勾選數
     // 三態：明確「無特殊狀況」＞ 勾了 N 項 ＞ 完全沒勾（＝不確定）
@@ -398,9 +399,35 @@
     };
   }
 
+  /**
+   * 由「房屋型態 × 屋齡」推導 caseType。
+   *
+   * 表單原本直接問案型，但那題和「設計需求」問到同一件事，而且可以選出
+   * 自相矛盾的組合（案型＝新成屋 ＋ 設計需求＝老屋翻新改造）。案型本質就是
+   * 屋齡 band × (大樓公寓｜透天)，屋齡已經是必填，所以只留房屋型態這一個 bit。
+   *
+   * estimate() 的介面不動，照樣吃 caseType，只是改由這裡算出來。
+   *
+   *   大樓/公寓  < 5     → new_house      （對齊原卡片文案「建商已附廚房／衛浴」）
+   *   大樓/公寓  5–24    → midage
+   *   大樓/公寓  25+     → old_house
+   *   透天       < 25    → townhouse_mid
+   *   透天       25+     → townhouse_old
+   *
+   * 透天一律不套 new_house：params 沒有 townhouse_new，而 new_house 帶
+   * force_scale_one 與「建商已附廚衛」的預設，套到透天新建會低估。
+   */
+  function deriveCaseType(houseForm, age) {
+    const a = Number.isFinite(age) ? age : 0;
+    if (houseForm === 'townhouse') return a < 25 ? 'townhouse_mid' : 'townhouse_old';
+    if (a < 5)  return 'new_house';
+    if (a < 25) return 'midage';
+    return 'old_house';
+  }
+
   function round2(x) { return Math.round(x * 100) / 100; }
   function round1(x) { return Math.round(x * 10) / 10; }
   function round0(x) { return Math.round(x); }
 
-  return { estimate };
+  return { estimate, deriveCaseType };
 }));
