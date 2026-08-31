@@ -516,6 +516,12 @@ const NOTION_API_VERSION      = '2025-09-03';
 const NEXT_LEAD_CODE_START    = 1347;
 const NOTION_SYNC_TZ          = 'Asia/Taipei';
 const NOTION_SLEEP_MS         = 400;
+// 每輪最多處理幾筆。Apps Script 單次執行上限 6 分鐘，每筆最壞要等 20 秒
+// （waitForAutomationCustomer_ 等 Notion 自動化建卡）＋ 建問卷/補編號的往返，
+// 一次十幾筆就會逼近上限；逾時會靜默中止，只是下一輪會補做。
+// 觸發器已改成每小時，所以分批完全不影響時效。
+// 🔑 超過的筆數一定要寫進通知信與 Logger——不寫就變成「安靜的漏單」。
+const NOTION_MAX_PER_RUN      = 8;
 const NOTION_MAX_RETRY_429    = 4;
 
 // 內部測試 / 同事帳號
@@ -1332,7 +1338,11 @@ function buildSyncPlan_() {
     code++;
   });
 
-  return { plan: plan, skipped: skipped, scanned: scanned, header: ctx.header };
+  // 分批：只取前 N 筆，其餘留給下一輪（每小時一次，最多晚一小時）
+  const deferred = plan.slice(NOTION_MAX_PER_RUN);
+  const batch    = plan.slice(0, NOTION_MAX_PER_RUN);
+
+  return { plan: batch, deferred: deferred, skipped: skipped, scanned: scanned, header: ctx.header };
 }
 
 /* ---------------------------------------------------------------
@@ -1457,7 +1467,13 @@ function syncNewLeadsToNotion() {
   }
 
   const skipped = plan ? plan.skipped : [];
+  const deferred = plan ? (plan.deferred || []) : [];
   const bad = customerFailed.length + surveyFailed.length;
+  if (deferred.length) {
+    warn.push('本輪只處理前 ' + NOTION_MAX_PER_RUN + ' 筆，還有 ' + deferred.length +
+              ' 筆排到下一輪（每小時跑一次，最多晚一小時）：' +
+              deferred.map(function (d) { return d.rec.name; }).join('、'));
+  }
 
   Logger.log('本次結果：完成 ' + created.length + ' 筆、客戶卡失敗 ' + customerFailed.length +
              ' 筆、問卷失敗 ' + surveyFailed.length + ' 筆、略過 ' + skipped.length + ' 筆');
