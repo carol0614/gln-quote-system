@@ -478,17 +478,17 @@
           <label class="case-card">
             <input type="radio" name="designType" value="新成屋規劃" required>
             <span class="case-title">新成屋規劃</span>
-            <span class="case-desc">5 年內，建商已附廚房／衛浴</span>
+            <span class="case-desc">建商已附廚房／衛浴，尚未入住</span>
           </label>
           <label class="case-card">
             <input type="radio" name="designType" value="新古屋" required>
             <span class="case-title">新古屋</span>
-            <span class="case-desc">5–20 年</span>
+            <span class="case-desc">結構與管線多半堪用，以格局與風格為主</span>
           </label>
           <label class="case-card">
             <input type="radio" name="designType" value="中古、老屋翻新" required>
             <span class="case-title">中古、老屋翻新</span>
-            <span class="case-desc">20 年+，管線、防水常需全面更新</span>
+            <span class="case-desc">管線、防水常需全面更新</span>
           </label>
           <label class="case-card">
             <input type="radio" name="designType" value="自地自建" required>
@@ -512,18 +512,22 @@
           </label>
         </div>
 
-        <h4 class="sub-block-title">施作範圍 <span class="req">*</span><span class="req-note">必選 1 項</span></h4>
-        <div class="case-type-grid">
-          <label class="case-card">
-            <input type="radio" name="scope" value="full" required>
-            <span class="case-title">全屋</span>
-            <span class="case-desc">整層重新規劃施作</span>
-          </label>
-          <label class="case-card">
-            <input type="radio" name="scope" value="partial" required>
-            <span class="case-title">局部</span>
-            <span class="case-desc">只做特定空間或工項</span>
-          </label>
+        <!-- 土地／自地自建／旅宿／商用走「專人評估」不估價，問全屋或局部沒有意義，
+             main.js 的 updateScopeVisibility() 會把這一整塊藏起來並解除必填 -->
+        <div id="scope-block">
+          <h4 class="sub-block-title">施作範圍 <span class="req">*</span><span class="req-note">必選 1 項</span></h4>
+          <div class="case-type-grid">
+            <label class="case-card">
+              <input type="radio" name="scope" value="full" required>
+              <span class="case-title">全屋</span>
+              <span class="case-desc">整層重新規劃施作</span>
+            </label>
+            <label class="case-card">
+              <input type="radio" name="scope" value="partial" required>
+              <span class="case-title">局部</span>
+              <span class="case-desc">只做特定空間或工項</span>
+            </label>
+          </div>
         </div>
 
         <div class="form-grid" style="margin-top:18px">

@@ -77,6 +77,32 @@
   }
 
   // ────────────────────────────────────────────────
+  // 施作範圍：走「專人評估」的案子不估價，問全屋或局部沒有意義
+  // 土地／其他型態，或自地自建／旅宿／商用 → 整塊隱藏並解除必填。
+  // ⚠️ 不能用「元素看不見就不必填」這種通則——非當前區塊的 fieldset 本來就
+  //    display:none，那樣全表掃描會把所有其他區的必填題一起放過。
+  // ────────────────────────────────────────────────
+  let scopeHidden = false;
+
+  function currentNeedsConsult() {
+    const hf = fullForm.querySelector('input[name="houseForm"]:checked')?.value || '';
+    const dt = fullForm.querySelector('input[name="designType"]:checked')?.value || '';
+    return GLNEstimate.needsConsult(hf, dt);
+  }
+
+  function updateScopeVisibility() {
+    const block = document.getElementById('scope-block');
+    if (!block) return;
+    scopeHidden = currentNeedsConsult();
+    block.hidden = scopeHidden;
+    if (scopeHidden) {
+      // 藏起來時順手把這一題殘留的錯誤提示收掉，免得客戶看到一條指不到任何東西的紅字
+      block.querySelectorAll('.has-error').forEach(el => el.classList.remove('has-error'));
+      block.querySelectorAll('.step-error').forEach(el => el.remove());
+    }
+  }
+
+  // ────────────────────────────────────────────────
   // 必填 / 選填對照表 — validateStep 與 submit 共用同一份，避免兩邊各寫一套
   // ────────────────────────────────────────────────
   const STEP_TITLES = {
@@ -218,6 +244,8 @@
   // 檢查單一欄位。回傳 { desc, kind:'missing'|'range' }，沒問題回 null。
   // 一律走 isAnswered / numOrNull（trim 判空），不用 falsy——否則坪數 0、屋齡 0 會被誤判。
   function problemOf(desc) {
+    // 施作範圍被藏起來時（專人評估案）不算必填
+    if (desc.name === 'scope' && scopeHidden) return null;
     if (!isAnswered(desc.name)) {
       return desc.required ? { desc, kind: 'missing' } : null;
     }
@@ -362,6 +390,9 @@
   }
   fullForm.querySelectorAll('input[name="houseForm"]').forEach(r =>
     r.addEventListener('change', autoLockKitchenByAge));
+  fullForm.querySelectorAll('input[name="houseForm"], input[name="designType"]').forEach(r =>
+    r.addEventListener('change', updateScopeVisibility));
+  updateScopeVisibility();   // 開頁時先算一次（兩題都還沒選＝不是專人評估，正常顯示）
   fullForm.age.addEventListener('change', autoLockKitchenByAge);
 
   // ────────────────────────────────────────────────
@@ -435,8 +466,12 @@
     const largeEquipment = Array.from(f.querySelectorAll('input[name="equip"]:checked')).map(c => c.value);
     const age = parseInt(f.age.value, 10);
     const houseForm = f.querySelector('input[name="houseForm"]:checked')?.value || 'apartment';
-    const scope     = f.querySelector('input[name="scope"]:checked')?.value || 'full';
-    const caseType  = deriveCaseType(houseForm, age);
+    const designType = f.querySelector('input[name="designType"]:checked')?.value || '';
+    const consult   = GLNEstimate.needsConsult(houseForm, designType);
+    // 專人評估的案子不估價：施作範圍那題已隱藏，案型也不該捏一個住宅的出來。
+    // 兩者都送空字串，Sheet 與 Notion 就會留白而不是顯示客戶沒選過的值。
+    const scope     = consult ? '' : (f.querySelector('input[name="scope"]:checked')?.value || 'full');
+    const caseType  = consult ? '' : deriveCaseType(houseForm, age);
 
     const val = (name) => (f.elements[name] ? f.elements[name].value : '');
 
@@ -498,7 +533,7 @@
         budgetFlex: f.budgetFlex.value,
         startMonth: f.startMonth.value,
         moveInMonth: f.moveInMonth.value,
-        designType: f.querySelector('input[name="designType"]:checked')?.value || '',
+        designType: designType,
         designNeeds: f.designNeeds.value,
         members: f.members.value,
         storage: f.storage.value,
