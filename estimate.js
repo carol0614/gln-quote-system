@@ -279,7 +279,10 @@
       regularWindows = 0, balconyWindows = 0,
       largeEquipment = [],
       smartHome = 'none',
-      missingAnswers = []
+      missingAnswers = [],
+      // 新增輸入：兩者都有預設值，既有 10 個對拍案例沒傳也不受影響
+      scope = 'full',            // 'full' | 'partial'
+      houseForm = 'apartment'    // 'apartment' | 'apartment_walkup' | 'townhouse'
     } = inputs;
 
     const caseOpt = findCaseType(params, caseType);
@@ -296,8 +299,9 @@
                     * styleOpt.multiplier
                     * adjMultiplier;
 
-    // Step 2: 主體小計
-    const mainBody = unitPrice * ping;
+    // Step 2: 主體小計（局部翻新只折這一段）
+    const scopeMult = scopeMultiplier_(params, scope);
+    const mainBody = unitPrice * ping * scopeMult;
 
     // Step 3-1 ~ 3-6
     const aircon = (rooms + 1) * params.aircon.per_unit_10k;
@@ -307,9 +311,13 @@
     const bathroom = calcBathroom(params, bathroomsRenovate, bathroomsNew, age);
     const windowFee = calcWindow(params, regularWindows, balconyWindows);
 
+    // 公寓（無電梯）搬運/清運加成 —— 計入工程小計，
+    // 所以會再被監工 10% 與稅 5% 放大約 15%，這符合實務
+    const walkupSurcharge = calcWalkupSurcharge_(params, houseForm, ping);
+
     // Step 4: 工程小計
     const engineeringSubtotal = mainBody + aircon + equip.total + smart.amount
-                              + kitchen + bathroom + windowFee;
+                              + kitchen + bathroom + windowFee + walkupSurcharge;
 
     // Step 5: 設計費
     const feePerPing = findDesignFeePerPing(params, region, caseType);
@@ -364,6 +372,9 @@
       kitchen: round1(kitchen),
       bathroom: round1(bathroom),
       windowFee: round1(windowFee),
+      walkupSurcharge: round1(walkupSurcharge),
+      scope: scope,
+      scopeMultiplier: scopeMult,
       engineeringSubtotal: round1(engineeringSubtotal),
       designFee: round1(designFee),
       supervisionFee: round2(supervisionFee),
@@ -409,25 +420,64 @@
    * estimate() 的介面不動，照樣吃 caseType，只是改由這裡算出來。
    *
    *   大樓/公寓  < 5     → new_house      （對齊原卡片文案「建商已附廚房／衛浴」）
-   *   大樓/公寓  5–24    → midage
-   *   大樓/公寓  25+     → old_house
-   *   透天       < 25    → townhouse_mid
-   *   透天       25+     → townhouse_old
+   *   大樓/公寓  5–19    → midage      （新古屋）
+   *   大樓/公寓  20+     → old_house   （中古／老屋）
+   *   透天       < 20    → townhouse_mid
+   *   透天       20+     → townhouse_old
+   *
+   * 分界 20 年（不是 25）＝ Carol 2026-08-31 拍板，大樓公寓與透天一致。
+   *
+   * apartment 與 apartment_walkup 走同一條：係數表沒有無電梯分類，
+   * 公寓的搬運/清運成本另計（見 calcWalkupSurcharge_）。
+   * land / other 不進估價，由呼叫端分流到「專人評估」留資。
    *
    * 透天一律不套 new_house：params 沒有 townhouse_new，而 new_house 帶
    * force_scale_one 與「建商已附廚衛」的預設，套到透天新建會低估。
    */
   function deriveCaseType(houseForm, age) {
     const a = Number.isFinite(age) ? age : 0;
-    if (houseForm === 'townhouse') return a < 25 ? 'townhouse_mid' : 'townhouse_old';
+    if (houseForm === 'townhouse') return a < 20 ? 'townhouse_mid' : 'townhouse_old';
     if (a < 5)  return 'new_house';
-    if (a < 25) return 'midage';
+    if (a < 20) return 'midage';
     return 'old_house';
+  }
+
+  /**
+   * 這組答案要不要改走「專人評估」留資（不給金額）。
+   * 土地／其他型態、自地自建、旅宿、商用都沒有估價模型，
+   * 硬套住宅係數會報出誤導客戶的數字。
+   */
+  const NEEDS_CONSULT_HOUSE_FORM = ['land', 'other'];
+  const NEEDS_CONSULT_DESIGN_TYPE = ['自地自建', '旅宿空間', '商用空間'];
+
+  function needsConsult(houseForm, designType) {
+    if (NEEDS_CONSULT_HOUSE_FORM.indexOf(houseForm) !== -1) return true;
+    const dt = String(designType || '');
+    return NEEDS_CONSULT_DESIGN_TYPE.some(k => dt.indexOf(k) === 0);
+  }
+
+  // 公寓（無電梯）搬運與廢料清運加成，依坪數分三檔。大樓／透天皆為 0。
+  function calcWalkupSurcharge_(params, houseForm, ping) {
+    if (houseForm !== 'apartment_walkup') return 0;
+    const cfg = params.walkup_surcharge;
+    if (!cfg || !cfg.tiers) return 0;
+    for (const t of cfg.tiers) {
+      if (ping <= t.max_ping) return t.amount_10k;
+    }
+    return 0;
+  }
+
+  // 施作範圍：局部翻新只折主體工程，其餘一律不折
+  function scopeMultiplier_(params, scope) {
+    const opts = params.scope_factor && params.scope_factor.options;
+    const opt = opts && opts[scope];
+    const m = opt && opt.main_body_multiplier;
+    return Number.isFinite(m) ? m : 1;
   }
 
   function round2(x) { return Math.round(x * 100) / 100; }
   function round1(x) { return Math.round(x * 10) / 10; }
   function round0(x) { return Math.round(x); }
 
-  return { estimate, deriveCaseType };
+  return { estimate, deriveCaseType, needsConsult };
 }));

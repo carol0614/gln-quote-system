@@ -1515,6 +1515,21 @@ textarea { resize: vertical; min-height: 60px; }
   gap: 12px;
   margin-top: 12px;
 }
+/* 「專人評估」小標：這類案子沒有估價模型，結果頁只留資不給金額 */
+.case-card .consult-tag {
+  display: block;
+  width: fit-content;
+  margin: 6px 0 0;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: #8A5A3B;
+  background: #F3E3D5;
+  border-radius: 99px;
+  padding: 2px 9px;
+  white-space: nowrap;
+}
+/* 卡片內容靠上對齊——加了小標後高度不一，置中會讓同列標題錯開 */
+.case-card { align-content: start; }
 .case-card {
   position: relative;
   display: flex;
@@ -1829,6 +1844,16 @@ textarea { resize: vertical; min-height: 60px; }
 .callout-glv {
   border-left-color: #A87D5A;
   background: #FAF5EE;
+}
+/* 專人評估（土地／自地自建／旅宿／商用）：不給金額的結果頁 */
+.callout-consult {
+  border-left-color: #7C837B;
+  background: #F2F4F1;
+}
+.result-range.consult-title {
+  font-size: 1.6rem;
+  text-wrap: balance;
+  word-break: keep-all;
 }
 /* 未填題目備註區（已用預設值估算）*/
 .callout-missing {

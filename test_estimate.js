@@ -10,7 +10,7 @@ const path = require('path');
 const params = JSON.parse(
   fs.readFileSync(path.join(__dirname, 'params.json'), 'utf-8')
 );
-const { estimate, deriveCaseType } = require('./estimate.js');
+const { estimate, deriveCaseType, needsConsult } = require('./estimate.js');
 
 const cases = [
   {
@@ -312,22 +312,92 @@ const behaviours = [
   },
   {
     // 表單移除「案型」5 張卡後，caseType 改由「房屋型態 × 屋齡」推導。
-    // 推歪＝整份估價用錯係數，所以五種組合與兩個斷點都釘住。
-    name: 'deriveCaseType：五種組合各一條',
-    run: () => deriveCaseType('apartment', 2)  === 'new_house'
-             && deriveCaseType('apartment', 12) === 'midage'
-             && deriveCaseType('apartment', 40) === 'old_house'
-             && deriveCaseType('townhouse', 12) === 'townhouse_mid'
-             && deriveCaseType('townhouse', 40) === 'townhouse_old'
+    // 推歪＝整份估價用錯係數，所以六種組合與兩個斷點都釘住。
+    name: 'deriveCaseType：六種組合各一條（公寓與大樓同一條）',
+    run: () => deriveCaseType('apartment', 2)         === 'new_house'
+             && deriveCaseType('apartment', 12)        === 'midage'
+             && deriveCaseType('apartment', 40)        === 'old_house'
+             && deriveCaseType('apartment_walkup', 12) === 'midage'      // 公寓不另分類
+             && deriveCaseType('townhouse', 12)        === 'townhouse_mid'
+             && deriveCaseType('townhouse', 40)        === 'townhouse_old'
   },
   {
-    name: 'deriveCaseType：斷點 4/5 年與 24/25 年',
+    // 分界 20 年＝Carol 2026-08-31 拍板（原本 25），大樓公寓與透天一致
+    name: 'deriveCaseType：斷點 4/5 年與 19/20 年',
     run: () => deriveCaseType('apartment', 4)  === 'new_house'      // 4 年還算新成屋
-             && deriveCaseType('apartment', 5)  === 'midage'         // 5 年起轉中古
-             && deriveCaseType('apartment', 24) === 'midage'
-             && deriveCaseType('apartment', 25) === 'old_house'      // 25 年起算老屋
-             && deriveCaseType('townhouse', 24) === 'townhouse_mid'
-             && deriveCaseType('townhouse', 25) === 'townhouse_old'
+             && deriveCaseType('apartment', 5)  === 'midage'         // 5 年起＝新古屋
+             && deriveCaseType('apartment', 19) === 'midage'
+             && deriveCaseType('apartment', 20) === 'old_house'      // 20 年起＝中古／老屋
+             && deriveCaseType('townhouse', 19) === 'townhouse_mid'
+             && deriveCaseType('townhouse', 20) === 'townhouse_old'  // 透天也是 20
+  },
+  {
+    // Carol 驗算表（18 年 / 28 坪 / 新北 / local / 含廚房 + 2 衛）
+    // 全室大樓 389 是現況不可變，其餘三格是這次新增係數算出來的
+    name: '施作範圍 × 房屋型態：四格驗算對得上 389/335/395/341',
+    run: () => {
+      const B = { ...BASE, caseType: 'midage', age: 18, ping: 28, county: '新北', hasKitchen: true };
+      const t = (scope, houseForm) => estimate(params, { ...B, scope, houseForm }).total;
+      return t('full', 'apartment')           === 389
+          && t('partial', 'apartment')        === 335
+          && t('full', 'apartment_walkup')    === 395
+          && t('partial', 'apartment_walkup') === 341;
+    }
+  },
+  {
+    // 局部只折主體，不折冷氣/設備/廚衛/窗戶/設計費——否則客戶被重複打折
+    name: '施作範圍：partial 只折主體，其他分項一分不動',
+    run: () => {
+      const B = { ...BASE, ping: 30, hasKitchen: true, bathroomsRenovate: 2,
+                  regularWindows: 4, balconyWindows: 2, largeEquipment: ['central_ac'], smartHome: 'basic' };
+      const f = estimate(params, { ...B, scope: 'full' });
+      const p = estimate(params, { ...B, scope: 'partial' });
+      return Math.abs(p.mainBody - f.mainBody * 0.8) < 0.15   // 主體確實 ×0.8
+          && p.aircon    === f.aircon
+          && p.kitchen   === f.kitchen
+          && p.bathroom  === f.bathroom
+          && p.windowFee === f.windowFee
+          && p.designFee === f.designFee
+          && p.largeEquipmentTotal === f.largeEquipmentTotal
+          && p.total < f.total;
+    }
+  },
+  {
+    name: '公寓加成：三檔各一條，大樓與透天皆為 0',
+    run: () => {
+      const at = (ping, houseForm) => estimate(params, { ...BASE, ping, houseForm }).walkupSurcharge;
+      return at(28, 'apartment_walkup') === 5      // ≤30 坪
+          && at(30, 'apartment_walkup') === 5      // 邊界含 30
+          && at(31, 'apartment_walkup') === 8      // 31–50
+          && at(50, 'apartment_walkup') === 8
+          && at(51, 'apartment_walkup') === 10     // 50 以上
+          && at(28, 'apartment')  === 0
+          && at(28, 'townhouse')  === 0;
+    }
+  },
+  {
+    // 沒傳 scope / houseForm 的舊呼叫（含那 10 個對拍案例）必須完全不受影響
+    name: '未傳 scope / houseForm 時預設＝全室 · 大樓（不加成、不打折）',
+    run: () => {
+      const bare = estimate(params, { ...BASE });
+      const spelled = estimate(params, { ...BASE, scope: 'full', houseForm: 'apartment' });
+      return bare.total === spelled.total
+          && bare.walkupSurcharge === 0
+          && bare.scopeMultiplier === 1;
+    }
+  },
+  {
+    // 沒有估價模型的案子要走留資，不能硬套住宅係數報一個誤導的數字
+    name: 'needsConsult：土地/其他型態、自地自建/旅宿/商用 → true，一般住宅 → false',
+    run: () => needsConsult('land', '中古、老屋翻新')  === true
+             && needsConsult('other', '新古屋')          === true
+             && needsConsult('apartment', '自地自建')    === true
+             && needsConsult('apartment', '旅宿空間(ex: 民宿、旅館 ...)') === true
+             && needsConsult('apartment', '商用空間(ex: 餐廳、髮廊 ...)') === true
+             && needsConsult('apartment', '中古、老屋翻新')       === false
+             && needsConsult('apartment_walkup', '新古屋')        === false
+             && needsConsult('townhouse', '客變(預售屋客變)')      === false
+             && needsConsult('apartment', '其他')                  === false
   },
   {
     // 透天沒有 new_house：params 沒有 townhouse_new，而 new_house 帶

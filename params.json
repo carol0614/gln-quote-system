@@ -12,11 +12,28 @@
     "description": "案型參數（單選必答，承擔屋齡折扣）",
     "options": [
       { "key": "new_house",       "label": "新成屋 / 預售客變",     "multiplier": 0.80, "force_scale_one": true,  "kitchen_default": false, "bathroom_default": false, "window_default": false, "category": "apartment" },
-      { "key": "midage",          "label": "中古屋（5-25 年，大樓/公寓）", "multiplier": 0.90, "category": "apartment" },
-      { "key": "old_house",       "label": "老屋（25 年+，大樓/公寓）",   "multiplier": 1.10, "category": "apartment" },
-      { "key": "townhouse_mid",   "label": "透天（5-25 年）",        "multiplier": 1.15, "category": "townhouse" },
-      { "key": "townhouse_old",   "label": "透天老屋（25 年+）",     "multiplier": 1.20, "category": "townhouse" }
+      { "key": "midage",          "label": "新古屋（5–20 年，大樓/公寓）", "multiplier": 0.90, "category": "apartment" },
+      { "key": "old_house",       "label": "中古／老屋（20 年+，大樓/公寓）",   "multiplier": 1.10, "category": "apartment" },
+      { "key": "townhouse_mid",   "label": "透天（5–20 年）",        "multiplier": 1.15, "category": "townhouse" },
+      { "key": "townhouse_old",   "label": "透天老屋（20 年+）",     "multiplier": 1.20, "category": "townhouse" }
     ]
+  },
+
+  "walkup_surcharge": {
+    "description": "公寓無電梯：搬運與廢料清運成本較高，依坪數分三檔。只有房屋型態＝公寓（apartment_walkup）才加，計入工程小計。",
+    "tiers": [
+      { "max_ping": 30,   "amount_10k": 5 },
+      { "max_ping": 50,   "amount_10k": 8 },
+      { "max_ping": 9999, "amount_10k": 10 }
+    ]
+  },
+
+  "scope_factor": {
+    "description": "局部翻新只折主體工程（每坪單價×坪數）。冷氣／大型設備／智能／廚房／衛浴／窗戶／設計費都不折——客戶後面已分別填過數量，再折一次是重複打折。監工與稅是百分比，會自動跟著變少。",
+    "options": {
+      "full":    { "label": "全室翻新", "main_body_multiplier": 1.0 },
+      "partial": { "label": "局部翻新", "main_body_multiplier": 0.8 }
+    }
   },
 
   "scale_discount": {

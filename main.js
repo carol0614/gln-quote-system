@@ -94,9 +94,10 @@
   // 真必填＝少了就算不出預算分配（或法遵必要）。順序＝檢查順序。
   // min / max：表單掛了 novalidate，瀏覽器不會擋，範圍一律由這裡把關。
   const REQUIRED_FIELDS = [
-    { step: 1, name: 'houseForm', label: '房屋型態',    type: 'radio' },
-    { step: 1, name: 'age',       label: '屋齡',        type: 'number', min: 0, max: 100, rangeMsg: '請填 0–100 之間的屋齡' },
-    { step: 1, name: 'designType', label: '設計需求', type: 'select' },
+    { step: 1, name: 'houseForm',  label: '房屋型態',    type: 'radio' },
+    { step: 1, name: 'designType', label: '設計需求',    type: 'radio' },
+    { step: 1, name: 'scope',      label: '施作範圍',    type: 'radio' },
+    { step: 1, name: 'age',        label: '屋齡',        type: 'number', min: 0, max: 100, rangeMsg: '請填 0–100 之間的屋齡' },
     { step: 2, name: 'county',    label: '所在縣市',    type: 'select' },
     { step: 2, name: 'ping',      label: '室內坪數',    type: 'number', min: 1, max: 500, rangeMsg: '請填 1–500 之間的坪數' },
     { step: 2, name: 'rooms',     label: '房數',        type: 'select', min: 1, max: 5,   rangeMsg: '請選 1–5 房' },
@@ -337,7 +338,7 @@
   function autoLockKitchenByAge() {
     const age = parseInt(fullForm.age.value, 10);
     const caseType = deriveCaseType(
-      fullForm.querySelector('input[name="houseForm"]:checked')?.value, age);
+      fullForm.querySelector('input[name="houseForm"]:checked')?.value || 'apartment', age);
     const kitchenYes = fullForm.querySelector('input[name="kitchen"][value="yes"]');
     const kitchenNo  = fullForm.querySelector('input[name="kitchen"][value="no"]');
     if (!kitchenYes || !kitchenNo) return;
@@ -433,8 +434,9 @@
     const conditions = Array.from(f.querySelectorAll('input[name="cond"]:checked')).map(c => c.value);
     const largeEquipment = Array.from(f.querySelectorAll('input[name="equip"]:checked')).map(c => c.value);
     const age = parseInt(f.age.value, 10);
-    const caseType = deriveCaseType(
-      f.querySelector('input[name="houseForm"]:checked')?.value, age);
+    const houseForm = f.querySelector('input[name="houseForm"]:checked')?.value || 'apartment';
+    const scope     = f.querySelector('input[name="scope"]:checked')?.value || 'full';
+    const caseType  = deriveCaseType(houseForm, age);
 
     const val = (name) => (f.elements[name] ? f.elements[name].value : '');
 
@@ -460,6 +462,8 @@
 
     return {
       caseType,
+      houseForm,
+      scope,
       age,
       ping: parseFloat(f.ping.value),
       county: f.county.value,
@@ -494,7 +498,7 @@
         budgetFlex: f.budgetFlex.value,
         startMonth: f.startMonth.value,
         moveInMonth: f.moveInMonth.value,
-        designType: f.designType.value,
+        designType: f.querySelector('input[name="designType"]:checked')?.value || '',
         designNeeds: f.designNeeds.value,
         members: f.members.value,
         storage: f.storage.value,
@@ -621,13 +625,15 @@
         largeEquipment: largeEquipmentOut,
         meta: { ...meta, notes: notesOut }
       },
+      // 專人評估的案子沒有金額（result 傳 null）。這裡一律填 null 不填 0，
+      // 免得 Sheet 上看起來像「估了 0 元」。客戶其他答案照樣完整送出，名單不能流失。
       result: {
-        clientRange: result.clientRange,
-        total: result.total,
-        unitPrice: result.unitPrice,
-        confidence: result.confidence && result.confidence.label,
-        confidenceScore: result.confidence && result.confidence.score,
-        categoryBreakdown: result.categoryBreakdown
+        clientRange: result ? result.clientRange : [null, null],
+        total: result ? result.total : null,
+        unitPrice: result ? result.unitPrice : null,
+        confidence: result ? (result.confidence && result.confidence.label) : '需專人評估',
+        confidenceScore: result ? (result.confidence && result.confidence.score) : null,
+        categoryBreakdown: result ? result.categoryBreakdown : null
       }
     };
     // 用 text/plain 避開 GAS CORS preflight
@@ -639,6 +645,61 @@
     }).then(() => ({ ok: true }))
       .catch(err => { console.error('[GLN] sendLead 失敗：', err); return { ok: false, err }; });
   }
+
+  // ────────────────────────────────────────────────
+  // 專人評估版結果頁（不給金額）
+  // 客戶第 9 區已經填過姓名／電話／Email，資料也已送出，
+  // 所以這裡是「已收到、會聯絡你」，不是再要一次聯絡方式。
+  // ────────────────────────────────────────────────
+  function showConsultResult(inputs) {
+    const meta = inputs.meta || {};
+    resultBody.innerHTML = `
+      <p class="result-eyebrow">Personal Assessment</p>
+      <h2 class="result-range consult-title">這類案子需要專人評估</h2>
+      <p class="result-confidence">${escapeHtml(meta.designType || '')}</p>
+
+      <div class="result-callout callout-consult">
+        <p class="callout-lead">您選的案子類型（例如土地、自地自建、旅宿或商用空間）牽涉建築、結構或營業法規，<strong>工程範疇與住宅差異太大</strong>，用住宅的每坪基準價推算會給您一個誤導的數字。</p>
+        <p class="callout-lead">與其給您一個不準的區間，我們寧可請設計師先了解您的基地與需求，再給實際可用的評估。</p>
+      </div>
+
+      <div class="result-section">
+        <h4>我們已收到您的資料</h4>
+        <div class="result-row"><span class="label">稱呼</span><span class="value">${escapeHtml(meta.name || '')}</span></div>
+        <div class="result-row"><span class="label">聯絡電話</span><span class="value">${escapeHtml(meta.phone || '')}</span></div>
+        <div class="result-row"><span class="label">設計需求</span><span class="value">${escapeHtml(meta.designType || '')}</span></div>
+        <div class="result-row"><span class="label">房屋型態 / 屋齡</span><span class="value">${escapeHtml(HOUSE_FORM_LABELS[inputs.houseForm] || inputs.houseForm || '')}　·　${inputs.age} 年</span></div>
+        <div class="result-row"><span class="label">所在區域 / 坪數</span><span class="value">${escapeHtml(inputs.county || '')}　·　${inputs.ping} 坪</span></div>
+      </div>
+
+      <div class="result-line-cta">
+        <p class="result-line-eyebrow">🎁 LINE 好友限定</p>
+        <p class="result-line-title">加 LINE 可以更快接上設計師</p>
+        <p class="result-line-sub">設計師會在 <span class="nowrap">24 小時內</span>主動聯絡您。想更快談到，也可以直接加我們的官方 LINE：</p>
+        <a href="https://lin.ee/YXt0syEs" target="_blank" rel="noopener" class="btn btn-line btn-line-lg">預約專人諮詢 →</a>
+        <p class="result-line-meta">官方 LINE ID：@glninterior　·　0910-859-525</p>
+      </div>
+
+      <div class="result-cta">
+        <button class="btn btn-outline" onclick="document.getElementById('result-modal').hidden = true">關閉視窗</button>
+      </div>
+
+      <p class="result-disclaimer">
+        ⚠️ 這類案子的費用差異極大，須經現場勘查與需求釐清後才能提供報價。<br>
+        本頁不提供預估區間，是為了避免給您一個不準確的參考值。
+      </p>
+    `;
+    modal.hidden = false;
+    modal.scrollTop = 0;
+  }
+
+  const HOUSE_FORM_LABELS = {
+    apartment: '大樓',
+    apartment_walkup: '公寓（無電梯）',
+    townhouse: '透天',
+    land: '土地',
+    other: '其他'
+  };
 
   function showResult(inputs, result, isQuick) {
     const meta = inputs.meta || {};
@@ -960,6 +1021,15 @@
     }
 
     const inputs = collectFullInputs();
+
+    // 土地／其他型態、自地自建／旅宿／商用：沒有估價模型，硬套住宅係數會報出
+    // 誤導客戶的數字。改走「專人評估」——不給金額，但答案照樣完整送出。
+    if (GLNEstimate.needsConsult(inputs.houseForm, inputs.meta.designType)) {
+      sendLead(inputs, null);
+      showConsultResult(inputs);
+      console.log('[GLN] 專人評估留資：', { inputs });
+      return;
+    }
 
     try {
       const result = GLNEstimate.estimate(PARAMS, inputs);

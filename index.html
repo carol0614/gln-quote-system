@@ -443,39 +443,94 @@
         <div class="case-type-grid">
           <label class="case-card">
             <input type="radio" name="houseForm" value="apartment" required>
-            <span class="case-title">大樓 / 公寓</span>
-            <span class="case-desc">電梯大樓、華廈、無電梯公寓</span>
+            <span class="case-title">大樓</span>
+            <span class="case-desc">有電梯，通常有管委會與施工規範</span>
+          </label>
+          <label class="case-card">
+            <input type="radio" name="houseForm" value="apartment_walkup" required>
+            <span class="case-title">公寓</span>
+            <span class="case-desc">無電梯，搬運與廢料清運成本較高</span>
           </label>
           <label class="case-card">
             <input type="radio" name="houseForm" value="townhouse" required>
             <span class="case-title">透天</span>
             <span class="case-desc">樓層、外牆、屋頂變數多</span>
           </label>
+          <label class="case-card">
+            <input type="radio" name="houseForm" value="land" required>
+            <span class="case-title">土地</span><span class="consult-tag">專人評估</span>
+            <span class="case-desc">尚無建物，需建築與結構規劃</span>
+          </label>
+          <label class="case-card">
+            <input type="radio" name="houseForm" value="other" required>
+            <span class="case-title">其他</span><span class="consult-tag">專人評估</span>
+            <span class="case-desc">廠辦、農舍等，不屬於以上</span>
+          </label>
         </div>
 
         <h4 class="sub-block-title">設計需求 <span class="req">*</span><span class="req-note">必選 1 項</span></h4>
-        <div class="form-grid">
-          <div class="field field-full">
-            <label>這次的案子屬於哪一類？</label>
-            <select name="designType" required>
-              <option value="">請選擇</option>
-              <option value="客變(預售屋客變)">客變（預售屋客變）</option>
-              <option value="新成屋規劃">新成屋規劃</option>
-              <option value="老屋翻新改造">老屋翻新改造</option>
-              <option value="自地自建">自地自建</option>
-              <option value="旅宿空間(ex: 民宿、旅館 ...)">旅宿空間（民宿、旅館⋯）</option>
-              <option value="商用空間(ex: 餐廳、髮廊 ...)">商用空間（餐廳、髮廊⋯）</option>
-              <option value="其他">其他</option>
-            </select>
-            <p class="field-hint">選最接近的一項即可；細節可寫在後面的「客戶的設計需求」。</p>
-          </div>
+        <div class="case-type-grid">
+          <label class="case-card">
+            <input type="radio" name="designType" value="客變(預售屋客變)" required>
+            <span class="case-title">客變（預售屋客變）</span>
+            <span class="case-desc">交屋前變更格局／管線，建商尚未完工</span>
+          </label>
+          <label class="case-card">
+            <input type="radio" name="designType" value="新成屋規劃" required>
+            <span class="case-title">新成屋規劃</span>
+            <span class="case-desc">5 年內，建商已附廚房／衛浴</span>
+          </label>
+          <label class="case-card">
+            <input type="radio" name="designType" value="新古屋" required>
+            <span class="case-title">新古屋</span>
+            <span class="case-desc">5–20 年</span>
+          </label>
+          <label class="case-card">
+            <input type="radio" name="designType" value="中古、老屋翻新" required>
+            <span class="case-title">中古、老屋翻新</span>
+            <span class="case-desc">20 年+，管線、防水常需全面更新</span>
+          </label>
+          <label class="case-card">
+            <input type="radio" name="designType" value="自地自建" required>
+            <span class="case-title">自地自建</span><span class="consult-tag">專人評估</span>
+            <span class="case-desc">從零開始，含建築與結構規劃</span>
+          </label>
+          <label class="case-card">
+            <input type="radio" name="designType" value="旅宿空間(ex: 民宿、旅館 ...)" required>
+            <span class="case-title">旅宿空間（民宿、旅館⋯）</span><span class="consult-tag">專人評估</span>
+            <span class="case-desc">營業用途，法規與消防另有要求</span>
+          </label>
+          <label class="case-card">
+            <input type="radio" name="designType" value="商用空間(ex: 餐廳、髮廊 ...)" required>
+            <span class="case-title">商用空間（餐廳、髮廊⋯）</span><span class="consult-tag">專人評估</span>
+            <span class="case-desc">營業用途，動線與設備需求不同</span>
+          </label>
+          <label class="case-card">
+            <input type="radio" name="designType" value="其他" required>
+            <span class="case-title">其他</span>
+            <span class="case-desc">不確定，或不屬於以上</span>
+          </label>
+        </div>
+
+        <h4 class="sub-block-title">施作範圍 <span class="req">*</span><span class="req-note">必選 1 項</span></h4>
+        <div class="case-type-grid">
+          <label class="case-card">
+            <input type="radio" name="scope" value="full" required>
+            <span class="case-title">全室翻新</span>
+            <span class="case-desc">整層重新規劃施作</span>
+          </label>
+          <label class="case-card">
+            <input type="radio" name="scope" value="partial" required>
+            <span class="case-title">局部翻新</span>
+            <span class="case-desc">只做特定空間或工項</span>
+          </label>
         </div>
 
         <div class="form-grid" style="margin-top:18px">
           <div class="field">
             <label>屋齡（年）<span class="req">*</span></label>
             <input type="number" name="age" min="0" max="100" required>
-            <p class="field-hint">案型（新成屋／中古屋／老屋）會依屋齡與房屋型態自動判定。</p>
+            <p class="field-hint">案型會依屋齡與房屋型態自動判定。</p>
           </div>
           <div class="field">
             <label>樓層數（透天用）</label>

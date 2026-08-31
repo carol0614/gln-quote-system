@@ -35,8 +35,24 @@ const HEADERS = [
   '大型設備', '智能家電', '上次裝修',
   '喜歡/必要的元素', '想避開', '設計需求', '居住成員', '收納需求', '服務範圍',
   '希望現勘', '其他備註', '認識管道', '聯絡偏好', '推薦碼',
-  '地址', '照片數', 'LINE ID', '設計需求類型', '完整 JSON'
+  '地址', '照片數', 'LINE ID', '設計需求類型', '完整 JSON',
+  // ⚠️ 新欄位一律加在這裡（最尾端），不要插進上面既有的順序裡。
+  // ensureHeaders() 發現表頭不同就整列覆寫，但既有資料列不會跟著搬，
+  // 插在中間會讓所有舊資料整排錯開一格。加在尾端則舊列只是留白。
+  '房屋型態', '施作範圍'
 ];
+
+// 房屋型態：大樓與公寓的差別在無電梯搬運成本，caseType 看不出來，所以獨立存一欄
+const HOUSE_FORM_LABELS_ZH = {
+  apartment:        '大樓',
+  apartment_walkup: '公寓（無電梯）',
+  townhouse:        '透天',
+  land:             '土地',
+  other:            '其他'
+};
+
+// 施作範圍：會實際改變金額（局部只折主體 −20%），所以要看得見
+const SCOPE_LABELS_ZH = { full: '全室翻新', partial: '局部翻新' };
 
 // 落地頁診斷表頭
 const LANDING_HEADERS = [
@@ -172,7 +188,9 @@ function buildRow(data) {
     meta.source || '', meta.contactPref || '', meta.referral || '',
     meta.address || '', photoCount, meta.lineId || '',
     meta.designType || '',
-    JSON.stringify(data)
+    JSON.stringify(data),
+    HOUSE_FORM_LABELS_ZH[inp.houseForm] || inp.houseForm || '',
+    SCOPE_LABELS_ZH[inp.scope] || inp.scope || ''
   ];
 }
 
@@ -493,12 +511,13 @@ const OPT_CHANNEL = ['Facebook', 'Instragram', 'Threads', 'Youtube', '官網', '
 /* ---------------------------------------------------------------
  *  代碼 → 中文對照
  * ------------------------------------------------------------- */
+// 與 params.json 的 case_type label 同步（2026-08-31 分界由 25 年改成 20 年）
 const CASE_TYPE_LABELS = {
   new_house:     '新成屋 / 預售客變',
-  midage:        '中古屋（5-25 年，大樓/公寓）',
-  old_house:     '老屋（25 年+，大樓/公寓）',
-  townhouse_mid: '透天（5-25 年）',
-  townhouse_old: '透天老屋（25 年+）'
+  midage:        '新古屋（5–20 年，大樓/公寓）',
+  old_house:     '中古／老屋（20 年+，大樓/公寓）',
+  townhouse_mid: '透天（5–20 年）',
+  townhouse_old: '透天老屋（20 年+）'
 };
 
 /* 「您的設計需求」的來源（2026-08-30 Carol 拍板：並存，不取代案型）
