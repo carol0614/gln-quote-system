@@ -19,7 +19,7 @@
   // 空字串 = 不送（local dev 預設）。
   // ────────────────────────────────────────────────
   let LEAD_ENDPOINT = '';
-  fetch('config.json?v=20260831a')
+  fetch('config.json?v=20260831b')
     .then(r => r.ok ? r.json() : {})
     .then(cfg => { LEAD_ENDPOINT = (cfg && cfg.leadEndpoint) || ''; })
     .catch(() => { /* 沒設定就跳過，不擋使用者 */ });
@@ -28,7 +28,7 @@
   // 載入係數參數
   // ────────────────────────────────────────────────
   let PARAMS = null;
-  fetch('params.json?v=20260831a')
+  fetch('params.json?v=20260831b')
     .then(r => r.json())
     .then(json => { PARAMS = json; })
     .catch(err => {
@@ -716,7 +716,9 @@
       </div>
 
       <div class="result-cta">
+        <button class="btn btn-primary" onclick="window.print()">🖨️ 儲存成 PDF</button>
         <button class="btn btn-outline" onclick="document.getElementById('result-modal').hidden = true">關閉視窗</button>
+        <p class="print-hint">按下後在列印視窗把「目的地」選成「另存為 PDF」，就能存下這份報告帶走。</p>
       </div>
 
       <p class="result-disclaimer">
@@ -1017,7 +1019,9 @@
       </div>
 
       <div class="result-cta">
+        <button class="btn btn-primary" onclick="window.print()">🖨️ 儲存成 PDF</button>
         <button class="btn btn-outline" onclick="document.getElementById('result-modal').hidden = true">關閉視窗</button>
+        <p class="print-hint">按下後在列印視窗把「目的地」選成「另存為 PDF」，就能存下這份報告帶走。</p>
       </div>
 
       <!-- ⑩ 免責 -->

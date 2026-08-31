@@ -2336,3 +2336,64 @@ html, body {
   max-width: 100%;
   box-sizing: border-box;
 }
+
+/* ═══════════════════════════════════════════════════════════
+   列印 / 存成 PDF —— 只印結果報告，其餘全部隱藏
+   結果視窗是 position:fixed 的 overlay，直接列印會只印到一頁，
+   所以列印時要把它攤平成一般文件流（static + 不限高 + 不捲動）。
+   ═══════════════════════════════════════════════════════════ */
+@media print {
+  /* 只留結果視窗 */
+  body > *:not(#result-modal) { display: none !important; }
+
+  html, body {
+    background: #fff !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  #result-modal {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    background: none !important;
+    padding: 0 !important;
+    animation: none !important;
+  }
+  #result-modal .modal-inner {
+    max-width: none !important;
+    width: auto !important;
+    max-height: none !important;      /* 不限高，才印得完整份 */
+    overflow: visible !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+  }
+
+  /* 螢幕才需要的互動元素不印 */
+  .modal-close,
+  .result-cta,
+  .btn,
+  .print-hint { display: none !important; }
+
+  /* 分區不要被切成兩頁 */
+  .result-section,
+  .result-callout,
+  .result-line-cta,
+  .cat-row { break-inside: avoid; page-break-inside: avoid; }
+
+  /* 長條圖用背景色畫的，預設不會印出來 */
+  * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+
+  @page { margin: 14mm; }
+}
+
+/* 儲存成 PDF 按鈕下方的小提示（只在螢幕上出現）*/
+.print-hint {
+  margin: 8px 0 0;
+  font-size: 0.78rem;
+  color: var(--color-ink-soft);
+  text-wrap: pretty;
+  word-break: keep-all;
+}

@@ -257,7 +257,7 @@ HTML 10 分鐘就換新、JS 卻要 4 小時，所以**回訪的客戶會拿到�
 （`main.js` / `landing.js` 抓 `params.json`、`config.json` 的那兩行也帶同一個版本號，
 確保「程式碼版本」與「係數版本」永遠成對）。
 
-目前版本號：`20260831a`。改完用這個指令確認全部換乾淨：
+目前版本號：`20260831b`。改完用這個指令確認全部換乾淨：
 
 ```bash
 grep -rn "?v=" index.html landing.html main.js landing.js
