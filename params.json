@@ -29,10 +29,10 @@
   },
 
   "scope_factor": {
-    "description": "局部翻新只折主體工程（每坪單價×坪數）。冷氣／大型設備／智能／廚房／衛浴／窗戶／設計費都不折——客戶後面已分別填過數量，再折一次是重複打折。監工與稅是百分比，會自動跟著變少。",
+    "description": "局部只折主體工程（每坪單價×坪數）。冷氣／大型設備／智能／廚房／衛浴／窗戶／設計費都不折——客戶後面已分別填過數量，再折一次是重複打折。監工與稅是百分比，會自動跟著變少。",
     "options": {
-      "full":    { "label": "全室翻新", "main_body_multiplier": 1.0 },
-      "partial": { "label": "局部翻新", "main_body_multiplier": 0.8 }
+      "full":    { "label": "全屋", "main_body_multiplier": 1.0 },
+      "partial": { "label": "局部", "main_body_multiplier": 0.8 }
     }
   },
 

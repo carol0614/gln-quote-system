@@ -58,7 +58,9 @@ const HOUSE_FORM_LABELS_ZH = {
 };
 
 // 施作範圍：會實際改變金額（局部只折主體 −20%），所以要看得見
-const SCOPE_LABELS_ZH = { full: '全室翻新', partial: '局部翻新' };
+const SCOPE_LABELS_ZH = { full: '全屋', partial: '局部' };
+// ⚠️ 下面 buildCustomerNote_ 用 `rec.workScope.indexOf('局部') === 0` 判斷要不要註記折扣，
+//    標籤如果再改字，記得回頭看那一行。
 
 // 案型中文。與 params.json 的 case_type label 同步（2026-08-31 分界由 25 年改成 20 年）。
 // 🔴 放在 A 區是刻意的：A 區的 sendNotification 與 B 區的 Notion 同步都要用它。
@@ -981,7 +983,7 @@ function mapRowToRecord_(row, ctx) {
       design: txt_(row, ctx, 'design'),
       designType: txt_(row, ctx, 'designType'),   // 網站新增那題；欄位不存在時為空字串
       houseForm: txt_(row, ctx, 'houseForm'),     // 大樓／公寓（無電梯）／透天／土地／其他
-      workScope: txt_(row, ctx, 'workScope'),     // 全室翻新／局部翻新——局部會讓主體 −20%
+      workScope: txt_(row, ctx, 'workScope'),     // 全屋／局部——局部會讓主體 −20%
       avoid: txt_(row, ctx, 'avoid'),
       like: txt_(row, ctx, 'like'),
       members: txt_(row, ctx, 'members'),
@@ -1026,8 +1028,8 @@ function buildCustomerNote_(rec) {
   if (rec.budgetRaw) n.push('期待 ' + rec.budgetRaw + ' 萬' + (rec.flex ? '/' + rec.flex : ''));
   if (rec.pref) n.push('偏好' + rec.pref);
   if (rec.houseForm) n.push(rec.houseForm);
-  // 局部翻新的預估已折 20%，不寫出來的話設計師會以為那是全室的價
-  if (rec.workScope && rec.workScope.indexOf('局部') === 0) n.push('局部翻新（估價已折 20%）');
+  // 局部的預估已折 20%，不寫出來的話設計師會以為那是全屋的價
+  if (rec.workScope && rec.workScope.indexOf('局部') === 0) n.push('局部施作（估價已折 20%）');
   rec.flags.forEach(f => n.push(f));
   let note = n.join('｜');
   // LEADID 必須在截斷之後才接上，否則長備註會把防重複鑰匙切掉

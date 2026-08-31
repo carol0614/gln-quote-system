@@ -693,7 +693,7 @@
     modal.scrollTop = 0;
   }
 
-  const SCOPE_LABELS = { full: '全室翻新', partial: '局部翻新（主體 −20%）' };
+  const SCOPE_LABELS = { full: '全屋', partial: '局部（主體 −20%）' };
   const HOUSE_FORM_LABELS = {
     apartment: '大樓',
     apartment_walkup: '公寓（無電梯）',
@@ -899,7 +899,7 @@
       <!-- ④ 費用組成 -->
       <div class="result-section">
         <h4>費用組成（NT$ 萬）</h4>
-        <div class="result-row"><span class="label">每坪單價${inputs.scope === 'partial' ? '<span class="row-note">已含局部翻新折扣</span>' : ''}</span><span class="value">${result.unitPriceEffective} 萬</span></div>
+        <div class="result-row"><span class="label">每坪單價${inputs.scope === 'partial' ? '<span class="row-note">已含局部折扣</span>' : ''}</span><span class="value">${result.unitPriceEffective} 萬</span></div>
         <div class="result-row"><span class="label">工程小計</span><span class="value">${fmt(result.engineeringSubtotal)}</span></div>
         <div class="result-row"><span class="label">設計費</span><span class="value">${result.designFee}（${b.designFeePerPing}/坪 × ${b.designPing} 坪）</span></div>
         <div class="result-row"><span class="label">監工費（10%）</span><span class="value">${result.supervisionFee}</span></div>

@@ -299,7 +299,7 @@
                     * styleOpt.multiplier
                     * adjMultiplier;
 
-    // Step 2: 主體小計（局部翻新只折這一段）
+    // Step 2: 主體小計（局部施作只折這一段）
     const scopeMult = scopeMultiplier_(params, scope);
     const mainBody = unitPrice * ping * scopeMult;
 
@@ -363,7 +363,7 @@
 
     return {
       unitPrice: round2(unitPrice),
-      // 局部翻新時主體乘了 0.8，但 unitPrice 是折前的。結果頁若印折前單價，
+      // 局部施作時主體乘了 0.8，但 unitPrice 是折前的。結果頁若印折前單價，
       // 客戶自己乘坪數會得到一個和「基礎＋裝修」對不起來的數字（實測差 69.5 萬）。
       unitPriceEffective: round2(unitPrice * scopeMult),
       mainBody: round1(mainBody),
@@ -478,7 +478,7 @@
     return 0;
   }
 
-  // 施作範圍：局部翻新只折主體工程，其餘一律不折
+  // 施作範圍：局部施作只折主體工程，其餘一律不折
   function scopeMultiplier_(params, scope) {
     const opts = params.scope_factor && params.scope_factor.options;
     const opt = opts && opts[scope];
