@@ -1343,7 +1343,8 @@ function buildSyncPlan_() {
     code++;
   });
 
-  // 分批：只取前 N 筆，其餘留給下一輪（每小時一次，最多晚一小時）
+  // 分批：只取前 N 筆，其餘留給下一輪（觸發器每 5 分鐘一次，所以最多晚 5 分鐘）
+  // 有 deferred 時不會記簽章，下一輪一定會再跑，不會卡住。15 人講座＝最多兩輪跑完。
   const deferred = plan.slice(NOTION_MAX_PER_RUN);
   const batch    = plan.slice(0, NOTION_MAX_PER_RUN);
 
