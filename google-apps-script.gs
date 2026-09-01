@@ -1386,9 +1386,52 @@ function previewNewLeads() {
  *  進入點 3：正式同步
  * ------------------------------------------------------------- */
 
+/* 空轉快速跳出（2026-09-01）
+ *
+ * 為什麼要有：觸發器改成每 5 分鐘之後，一天會跑 288 次，而其中絕大多數沒有新線索。
+ * 沒有這道判斷的話，每次空轉都要跑 fetchExistingCustomers_()——把 Notion 客戶
+ * 資料庫整個分頁撈一遍，實測一次 3–15 秒。288 次 × 6 秒 ≈ 28 分鐘／天，而觸發器
+ * 執行時間是**整個 Google 帳號共用、一天 6 小時**，會排擠 Carol 其他自動化。
+ *
+ * 判斷方式：記住「線索」分頁的最後一列列號＋最後一列的時間戳記。兩者都沒變
+ * ＝ 沒有新線索，直接跳出（約 0.5 秒，完全不碰 Notion）。
+ *
+ * 🔑 只有在「這一輪確實無事可做」時才記錄簽章。有處理過東西就不記，
+ *    下一輪會再跑一次完整流程（去重會擋掉已同步的），跑完沒事才安定下來。
+ * 🔑 另外強制每小時至少完整跑一次：萬一有人補填了先前因為缺電話而被略過的列，
+ *    簽章不會變，靠這道保險撈回來。
+ */
+const SYNC_SIG_KEY      = 'SYNC_LAST_SIGNATURE';
+const SYNC_FULL_KEY     = 'SYNC_LAST_FULL_PASS';
+const SYNC_FULL_MAX_MS  = 60 * 60 * 1000;   // 最多一小時一定跑一次完整流程
+
+function sheetSignature_() {
+  const sheet = SpreadsheetApp.openById(SHEET_ID).getSheetByName(SHEET_NAME);
+  if (!sheet) return 'nosheet';
+  const last = sheet.getLastRow();
+  if (last < 2) return 'empty';
+  const ts = sheet.getRange(last, 1).getDisplayValue();
+  return last + '|' + ts;
+}
+
 function syncNewLeadsToNotion() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(0)) { Logger.log('另一個同步正在執行，本次略過'); return; }
+
+  const props = PropertiesService.getScriptProperties();
+  try {
+    const sig      = sheetSignature_();
+    const lastSig  = props.getProperty(SYNC_SIG_KEY);
+    const lastFull = Number(props.getProperty(SYNC_FULL_KEY) || 0);
+    const stale    = (new Date().getTime() - lastFull) > SYNC_FULL_MAX_MS;
+    if (lastSig && sig === lastSig && !stale) {
+      Logger.log('沒有新線索（簽章 ' + sig + '），本次跳過');
+      lock.releaseLock();
+      return;
+    }
+  } catch (e) {
+    Logger.log('簽章判斷失敗，改跑完整流程：' + e);   // 判斷壞掉就當作有新資料，寧可多跑
+  }
 
   const created = [], customerFailed = [], surveyFailed = [], warn = [];
   let plan = null;
@@ -1476,6 +1519,15 @@ function syncNewLeadsToNotion() {
     });
   } finally {
     lock.releaseLock();
+  }
+
+  // 只有「這一輪確實沒東西可做」才記簽章，否則下一輪要再完整跑一次
+  try {
+    const nothingToDo = plan && plan.plan.length === 0 && (!plan.deferred || plan.deferred.length === 0);
+    if (nothingToDo) props.setProperty(SYNC_SIG_KEY, sheetSignature_());
+    props.setProperty(SYNC_FULL_KEY, String(new Date().getTime()));
+  } catch (e) {
+    Logger.log('記錄簽章失敗（不影響本次結果）：' + e);
   }
 
   const skipped = plan ? plan.skipped : [];
