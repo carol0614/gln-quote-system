@@ -22,6 +22,10 @@ const SHEET_NAME         = '線索';          // 主站完整表單
 const LANDING_SHEET_NAME = '落地頁診斷';   // 落地頁簡短診斷
 const STATS_SHEET_NAME   = '月報統計';     // 每月自動寫入
 const NOTIFY_EMAIL       = 'carol@goodlivingnotes.com';
+// 送出當下那封「[GLN 新線索]」通知信。2026-08-31 查出這條路徑會間歇性靜默遺失
+// （10 次只到 3 次，原因未明），而且與同步寄出的完整報告重複，故關閉。
+// 想恢復即時通知就改回 true——但要知道它不可靠。
+const NOTIFY_ON_SUBMIT   = false;
 // ====================================
 
 // 主站完整表單表頭
@@ -125,7 +129,7 @@ function doPost(e) {
     // 主站完整表單
     const row = buildRow(data);
     appendToSheet(row, SHEET_NAME, HEADERS, '#7C837B');
-    if (NOTIFY_EMAIL) sendNotification(data);
+    if (NOTIFY_EMAIL && NOTIFY_ON_SUBMIT) sendNotification(data);
     return jsonResp({ ok: true });
   } catch (err) {
     console.error(err);
@@ -1017,6 +1021,7 @@ function mapRowToRecord_(row, ctx) {
                .map(function (e) { return EQUIP_LABELS[e] || e; }).join('、'),
       smartCn: SMART_LABELS[txt_(row, ctx, 'smart')] || txt_(row, ctx, 'smart'),
       photos: txt_(row, ctx, 'photos'),
+      raw: txt_(row, ctx, 'raw'),   // 完整 JSON，內含 categoryBreakdown
       contactDate: contactDateOf_(rawCell_(row, ctx, 'ts')),
       leadId: leadIdOf_(rawCell_(row, ctx, 'ts')),
       flags: flags
@@ -1413,6 +1418,8 @@ function syncNewLeadsToNotion() {
           surveyFailed.push('第 ' + item.rowNo + ' 列 ' + rec.name +
             '：建問卷失敗，已保底建出客戶卡 ' + code + '-' + rec.name + '（問卷需人工補）｜' + surveyErr);
           Logger.log('已保底建出客戶卡：' + code + '-' + rec.name + '（id ' + fallbackId + '）');
+          try { sendLeadReport_(rec, code, fallbackId); }
+          catch (e3) { warn.push(code + '-' + rec.name + '：保底卡已建好，但內部報告信沒寄成功｜' + String(e3).slice(0, 150)); }
         } catch (e2) {
           surveyFailed.push('第 ' + item.rowNo + ' 列 ' + rec.name +
             '：建問卷失敗，保底建客戶卡也失敗，整筆未進 CRM｜' + surveyErr +
@@ -1438,6 +1445,8 @@ function syncNewLeadsToNotion() {
           warn.push(code + '-' + rec.name + '：等 20 秒自動化沒反應，已自行建卡。' +
                     '⚠️ 若自動化事後才跑完，這位客人會有兩張卡，請到客戶資料庫確認並刪掉沒有編號的那張');
           Logger.log('自動化未建卡，已自行補建（可能重複）：' + code + '-' + rec.name);
+          try { sendLeadReport_(rec, code, customerId); }
+          catch (e2) { warn.push(code + '-' + rec.name + '：卡已建好，但內部報告信沒寄成功｜' + String(e2).slice(0, 150)); }
         } catch (e) {
           customerFailed.push('第 ' + item.rowNo + ' 列 ' + rec.name +
             '：問卷已建立但客戶卡沒有，請人工補｜' + String(e).slice(0, 200));
@@ -1453,6 +1462,9 @@ function syncNewLeadsToNotion() {
                    '補編號 ' + rec.name);
         created.push(code + '-' + rec.name);
         Logger.log('新增客戶：' + code + '-' + rec.name);
+        // 內部報告信。寄失敗只記一筆，不能拖垮已經建好的卡。
+        try { sendLeadReport_(rec, code, customerId); }
+        catch (e2) { warn.push(code + '-' + rec.name + '：卡已建好，但內部報告信沒寄成功｜' + String(e2).slice(0, 150)); }
       } catch (e) {
         // 卡已存在但沒編號沒 LEADID → 明天靠電話去重擋住，不會重複建，但要人工補編號
         customerFailed.push('第 ' + item.rowNo + ' 列 ' + rec.name +
@@ -1523,4 +1535,155 @@ function setupNotionSyncTrigger() {
   ScriptApp.newTrigger('syncNewLeadsToNotion')
     .timeBased().everyDays(1).atHour(8).inTimezone(NOTION_SYNC_TZ).create();
   Logger.log('觸發器已建立：每天台灣時間約 08:00 執行');
+}
+
+/* ---------------------------------------------------------------
+ *  內部預算報告信（2026-09-01）
+ *
+ *  🔑 為什麼由「同步」寄而不是送出當下寄：
+ *  doPost 那條路徑的寄信會間歇性靜默遺失（2026-08-31 實測 10 次只到 3 次，
+ *  原因未明）；而從觸發器／HEAD 跑的 MailApp 每次都到。同步是觸發器跑的，
+ *  所以走這條。代價是最多晚一小時。
+ * ------------------------------------------------------------- */
+
+function esc_(v) {
+  return String(v === null || v === undefined ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+// 只在有值時才產出一列，避免整封信都是空白欄
+function row_(label, value) {
+  const v = String(value === null || value === undefined ? '' : value).trim();
+  if (!v) return '';
+  return '<tr><td style="padding:5px 10px;border:1px solid #E4DED3;background:#FAF8F4;' +
+         'white-space:nowrap;color:#6B6357">' + esc_(label) + '</td>' +
+         '<td style="padding:5px 10px;border:1px solid #E4DED3">' + esc_(v) + '</td></tr>';
+}
+
+function table_(title, rows) {
+  const body = rows.filter(function (r) { return r; }).join('');
+  if (!body) return '';
+  return '<h3 style="font-size:15px;margin:22px 0 8px;color:#2E2E2C">' + esc_(title) + '</h3>' +
+         '<table style="border-collapse:collapse;width:100%;font-size:13px">' + body + '</table>';
+}
+
+// 從「完整 JSON」取出 8 大類金額，做成含佔比的表
+function categoryTable_(rec) {
+  let cb = null;
+  try {
+    const j = JSON.parse(rec.raw || '{}');
+    cb = j && j.result && j.result.categoryBreakdown;
+  } catch (e) { /* JSON 壞掉就跳過這段，不要讓整封信寄不出去 */ }
+  if (!cb || typeof cb !== 'object') return '';
+
+  const items = Object.keys(cb)
+    .map(function (k) { return { k: k, v: Number(cb[k]) || 0 }; })
+    .filter(function (x) { return x.v > 0; })
+    .sort(function (a, b) { return b.v - a.v; });
+  if (!items.length) return '';
+
+  const sum = items.reduce(function (a, b) { return a + b.v; }, 0);
+  const rows = items.map(function (x) {
+    const pct = sum ? Math.round(x.v / sum * 100) : 0;
+    return '<tr><td style="padding:5px 10px;border:1px solid #E4DED3">' + esc_(x.k) + '</td>' +
+           '<td style="padding:5px 10px;border:1px solid #E4DED3;text-align:right;white-space:nowrap">' +
+             x.v + ' 萬</td>' +
+           '<td style="padding:5px 10px;border:1px solid #E4DED3;width:45%">' +
+             '<div style="background:#7C837B;height:12px;width:' + Math.max(pct, 1) + '%"></div></td>' +
+           '<td style="padding:5px 10px;border:1px solid #E4DED3;text-align:right;white-space:nowrap">' +
+             pct + '%</td></tr>';
+  }).join('');
+
+  return '<h3 style="font-size:15px;margin:22px 0 8px;color:#2E2E2C">預算分配（依 8 大類）</h3>' +
+         '<table style="border-collapse:collapse;width:100%;font-size:13px">' + rows +
+         '<tr><td style="padding:5px 10px;border:1px solid #E4DED3;font-weight:bold">合計</td>' +
+         '<td style="padding:5px 10px;border:1px solid #E4DED3;text-align:right;font-weight:bold;white-space:nowrap">' +
+           Math.round(sum) + ' 萬</td><td colspan="2" style="border:1px solid #E4DED3"></td></tr></table>';
+}
+
+function sendLeadReport_(rec, code, customerPageId) {
+  const noPrice = !(rec.estMid > 0);
+  // 主旨是純文字不是 HTML，不能用 esc_（會看到 &lt;）。把可能被當成標記的字元
+  // 直接拿掉並限長——姓名欄是自由輸入，什麼都塞得進來。
+  const plain_ = function (v, max) {
+    return String(v === null || v === undefined ? '' : v)
+      .replace(/[<>&"']/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max || 40);
+  };
+  const safeName = plain_(rec.name, 40) || '(無姓名)';
+  const title = code + '-' + safeName;
+  const range = (rec.estLow && rec.estHigh) ? ('NT$ ' + rec.estLow + ' – ' + rec.estHigh + ' 萬') : '';
+
+  const locS  = plain_(rec.location, 30);
+  const dtS   = plain_(rec.designType, 20);
+  const pingS = plain_(rec.ping, 10);
+  const subject = (noPrice
+    ? '[GLN 預算報告・需專人評估] ' + title + (locS ? '　' + locS : '') + (dtS ? '　' + dtS : '')
+    : '[GLN 預算報告] ' + title + (locS ? '　' + locS : '') +
+      (pingS ? '　' + pingS + ' 坪' : '') + (range ? '　' + range : '')
+    ).slice(0, 180);   // 主旨過長在部分信箱會被截斷成亂碼
+
+  // 未填題目：備註裡有「［未填題目（已用預設值估算）］…」那一段
+  let missing = '';
+  const mm = String(rec.memo || '').split('［未填題目');
+  if (mm.length > 1) missing = '［未填題目' + mm[1];
+  const memoClean = mm[0].trim();
+
+  const head =
+    '<div style="font-family:-apple-system,\'Noto Sans TC\',sans-serif;color:#2E2E2C;max-width:720px">' +
+    '<p style="font-size:12px;color:#8E877D;margin:0 0 4px">GLN 線上估價・內部報告</p>' +
+    '<h2 style="margin:0 0 6px;font-size:20px">' + esc_(title) + '</h2>' +
+    (noPrice
+      ? '<p style="margin:0 0 4px;font-size:15px;color:#8A4B2A">⭐ 這類案子沒有估價模型，系統刻意不報價</p>' +
+        '<p style="margin:0 0 16px;font-size:13px;color:#6B6357">請設計師先了解基地與需求，勿套住宅單價。</p>'
+      : '<p style="margin:0 0 2px;font-size:22px">' + esc_(range) + '</p>' +
+        '<p style="margin:0 0 16px;font-size:13px;color:#6B6357">預估總價 ' + esc_(rec.estMid) + ' 萬　·　' +
+          '每坪 ' + esc_(rec.unit) + ' 萬　·　信心度 ' + esc_(rec.conf) + '</p>') +
+    (rec.flags && rec.flags.length
+      ? '<p style="margin:0 0 16px;padding:8px 12px;background:#F8EFE5;border-left:3px solid #C67D5A;font-size:13px">' +
+        esc_(rec.flags.join('　')) + '</p>'
+      : '');
+
+  const body = head +
+    table_('客戶資料', [
+      row_('姓名', rec.name), row_('電話', rec.phone), row_('Email', rec.email),
+      row_('LINE ID', rec.lineId), row_('地址', rec.location),
+      row_('偏好聯絡', rec.pref), row_('認識管道', rec.channel), row_('推薦碼', rec.referral)
+    ]) +
+    table_('房屋條件', [
+      row_('房屋型態', rec.houseForm), row_('施作範圍', rec.workScope),
+      row_('設計需求', rec.designType), row_('案型（系統判定）', rec.caseTypeCn),
+      row_('屋齡', rec.ageRaw && rec.ageRaw + ' 年'), row_('坪數', rec.ping && rec.ping + ' 坪'),
+      row_('房數', rec.rooms), row_('樓層數', rec.floors), row_('陽台數', rec.balcony),
+      row_('屋況加成', rec.condCn), row_('風格層級', rec.styleCn)
+    ]) +
+    table_('廚衛・窗戶・設備', [
+      row_('翻新既有廁所', rec.bathReno), row_('新增廁所', rec.bathNew),
+      row_('是否含廚房', rec.kitchen), row_('一般窗', rec.win), row_('落地窗', rec.winBig),
+      row_('大型設備', rec.equip), row_('智能家電', rec.smartCn)
+    ]) +
+    categoryTable_(rec) +
+    table_('預算與時程', [
+      row_('客戶期待預算', rec.budgetRaw && rec.budgetRaw + ' 萬' + (rec.flex ? '（' + rec.flex + '）' : '')),
+      row_('希望開工', rec.startMonth), row_('希望入住', rec.moveIn)
+    ]) +
+    table_('客戶說了什麼', [
+      row_('設計需求描述', rec.design), row_('想避開', rec.avoid),
+      row_('喜歡/必要元素', rec.like), row_('居住成員', rec.members),
+      row_('收納需求', rec.storage), row_('服務範圍', rec.scope),
+      row_('希望現勘', rec.visit === 'yes' ? '是' : (rec.visit || '')),
+      row_('其他備註', memoClean), row_('照片數', rec.photos)
+    ]) +
+    (missing
+      ? '<p style="margin:18px 0 0;padding:10px 12px;background:#F8EFE5;border-left:3px solid #C67D5A;' +
+        'font-size:12px;color:#6B6357">' + esc_(missing) + '</p>'
+      : '') +
+    '<p style="margin:22px 0 0;font-size:13px">' +
+      (customerPageId
+        ? '→ <a href="https://www.notion.so/' + String(customerPageId).replace(/-/g, '') + '">開啟 Notion 客戶卡</a>　·　'
+        : '') +
+      '<a href="https://docs.google.com/spreadsheets/d/' + SHEET_ID + '/edit">開啟試算表</a></p>' +
+    '</div>';
+
+  MailApp.sendEmail({ to: NOTIFY_EMAIL, subject: subject, htmlBody: body });
 }
