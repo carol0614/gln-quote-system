@@ -11,11 +11,11 @@
   // ────────────────────────────────────────────────
   let PARAMS = null;
   let _leadEndpoint = null;
-  fetch('params.json?v=20260831b')
+  fetch('params.json?v=20261229a')
     .then(r => r.json())
     .then(json => { PARAMS = json; })
     .catch(err => console.error('[GLN] params.json 載入失敗', err));
-  fetch('config.json?v=20260831b')
+  fetch('config.json?v=20261229a')
     .then(r => r.json())
     .then(cfg => { _leadEndpoint = cfg.leadEndpoint || null; })
     .catch(() => {});
@@ -244,7 +244,8 @@
   function renderQuote() {
     const f = diagForm;
     const ping = parseFloat(f.ping.value) || 30;
-    const age = parseInt(f.age.value, 10) || 25;
+    const ageNum = parseInt(f.age.value, 10);
+    const age = Number.isFinite(ageNum) ? ageNum : 25;   // 0 ＝ 新成屋，不能當成沒填
     const houseForm = f.querySelector('input[name="houseForm"]:checked')?.value;
 
     const el = document.getElementById('quote-range');
@@ -278,7 +279,8 @@
     if (!_leadEndpoint) return;
     const f = diagForm;
     const ping  = parseFloat(f.ping?.value)  || null;
-    const age   = parseInt(f.age?.value, 10) || null;
+    const ageNum = parseInt(f.age?.value, 10);
+    const age   = Number.isFinite(ageNum) ? ageNum : null;   // 0 ＝ 新成屋，照樣送出
     const houseForm = f.querySelector('input[name="houseForm"]:checked')?.value || null;
     const county    = f.querySelector('input[name="county"]:checked')?.value    || null;
     const worry     = f.querySelector('input[name="worry"]:checked')?.value     || null;

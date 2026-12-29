@@ -8,7 +8,8 @@ const fs = require('fs');
 const path = require('path');
 
 const params = JSON.parse(
-  fs.readFileSync(path.join(__dirname, 'params.json'), 'utf-8')
+  // 公式沒改，對拍的期望值仍是 v3.3 單價，所以讀 v3.3 備份；新單價在檔案最後驗證
+  fs.readFileSync(path.join(__dirname, 'params.v3.3.backup.json'), 'utf-8')
 );
 const { estimate, deriveCaseType, needsConsult } = require('./estimate.js');
 
@@ -476,4 +477,22 @@ console.log(`\n========== 新行為：${bPass} / ${behaviours.length} pass =====
 if (fail > 0) {
   console.log(`失敗案例：${failed.join(', ')}`);
   process.exit(1);
+}
+
+// ══════════════════════════════════════════════════════
+// 2026-12-29 v3.4：基準單價調低、區間一律 ±20%
+// ══════════════════════════════════════════════════════
+{
+  const v34 = JSON.parse(fs.readFileSync(path.join(__dirname, 'params.json'), 'utf-8'));
+  const bad = [];
+  for (const c of cases) {
+    const a = estimate(params, c.inputs), b = estimate(v34, c.inputs);
+    const [lo, hi] = b.clientRange, drop = b.total / a.total - 1;
+    const sum = b.engineeringSubtotal + b.designFee + b.supervisionFee + b.tax;
+    if (Math.abs(lo - b.total * 0.8) > 1 || Math.abs(hi - b.total * 1.2) > 1) bad.push(c.name + ' 區間不是 ±20%');
+    if (Math.abs(sum - b.total) > 1) bad.push(c.name + ' 費用加總和總價不符');
+    if (drop > 0.001 || drop < -0.16) bad.push(c.name + ' 調幅 ' + (drop * 100).toFixed(1) + '%');
+  }
+  console.log(bad.length ? '❌ v3.4：' + bad.join('；') : '✅ v3.4：10 個案例的區間、加總和調幅都對');
+  if (bad.length) process.exitCode = 1;
 }
