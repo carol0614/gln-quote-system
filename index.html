@@ -14,7 +14,7 @@
      GitHub Pages 給 js/css 的 Cache-Control 是 max-age=14400（4 小時），
      但 html 只有 600（10 分鐘）。不加版本號的話，回訪的客戶會拿到
      「新 HTML ＋ 舊 JS」——今天早上案型改版時那種組合會直接讓表單壞掉。 -->
-<link rel="stylesheet" href="style.css?v=20260831b">
+<link rel="stylesheet" href="style.css?v=20261229e">
 </head>
 <body>
 
@@ -139,7 +139,8 @@
         <h3>丈量提案</h3>
         <p class="process-fee">
           <span class="fee-row"><span class="fee-label">45 坪以下</span><b>NT$ 10,000</b></span>
-          <span class="fee-row"><span class="fee-label">45 坪以上、透天</span><b>NT$ 20,000</b></span>
+          <span class="fee-row"><span class="fee-label">超過 45 坪、透天</span><b>NT$ 20,000</b></span>
+          <span class="fee-row"><span class="fee-label">100 坪以上、自地自建</span><b>NT$ 50,000</b></span>
           <small>簽約全額折抵</small>
         </p>
         <ul>
@@ -401,7 +402,7 @@
           <div class="field field-full field-highlight">
             <label>LINE ID <span class="optional">（選填，推薦）</span></label>
             <input type="text" name="lineId" placeholder="例：@your_id 或 your_id">
-            <p class="field-hint">🎁 填入您的 LINE ID，即可獲得 <strong>限定資源「必檢測工程清單」</strong>（依您的案型客製），並由設計師於 <span class="nowrap">24 小時內</span>專人回覆您的客製建議。</p>
+            <p class="field-hint">🎁 填入您的 LINE ID，即可獲得 <strong>限定資源「必檢測工程清單」</strong>（依您的案型客製），並由專人在<span class="nowrap">兩個工作日內</span>回覆您的客製建議。</p>
           </div>
           <div class="field">
             <label>從哪裡認識我們？</label>
@@ -628,42 +629,11 @@
           </div>
         </div>
 
-        <!-- 屋況照片上傳區（5 類） -->
-        <h4 class="sub-block-title">上傳屋況照（最多每類 5 張，可拖曳）</h4>
-        <p class="step-hint">📷 照片愈完整，現勘前我們愈能判斷工程難度。上傳後資料只供本次預算建議使用。</p>
-
-        <div class="photo-upload-grid">
-          <div class="photo-zone" data-cat="exterior">
-            <div class="photo-zone-head"><span class="photo-cat-icon">🏠</span><b>外觀</b><span class="photo-count" data-for="exterior">0</span></div>
-            <input type="file" name="photo-exterior" accept="image/*" multiple class="photo-input" data-cat="exterior">
-            <div class="photo-preview" data-preview="exterior"></div>
-          </div>
-          <div class="photo-zone" data-cat="bathroom">
-            <div class="photo-zone-head"><span class="photo-cat-icon">🚿</span><b>廁所</b><span class="photo-count" data-for="bathroom">0</span></div>
-            <input type="file" name="photo-bathroom" accept="image/*" multiple class="photo-input" data-cat="bathroom">
-            <div class="photo-preview" data-preview="bathroom"></div>
-          </div>
-          <div class="photo-zone" data-cat="kitchen">
-            <div class="photo-zone-head"><span class="photo-cat-icon">🍳</span><b>廚房</b><span class="photo-count" data-for="kitchen">0</span></div>
-            <input type="file" name="photo-kitchen" accept="image/*" multiple class="photo-input" data-cat="kitchen">
-            <div class="photo-preview" data-preview="kitchen"></div>
-          </div>
-          <div class="photo-zone photo-zone-warn" data-cat="severe">
-            <div class="photo-zone-head"><span class="photo-cat-icon">⚠️</span><b>屋況嚴重區</b><span class="photo-count" data-for="severe">0</span></div>
-            <input type="file" name="photo-severe" accept="image/*" multiple class="photo-input" data-cat="severe">
-            <div class="photo-preview" data-preview="severe"></div>
-            <p class="photo-hint">漏水／壁癌／龜裂等</p>
-          </div>
-          <div class="photo-zone" data-cat="interior">
-            <div class="photo-zone-head"><span class="photo-cat-icon">🛋️</span><b>室內全景</b><span class="photo-count" data-for="interior">0</span></div>
-            <input type="file" name="photo-interior" accept="image/*" multiple class="photo-input" data-cat="interior">
-            <div class="photo-preview" data-preview="interior"></div>
-          </div>
-        </div>
-
-        <div class="ai-analyze-stub">
-          <button type="button" class="btn btn-outline btn-ai-disabled" disabled>🤖 AI 屋況分析（功能開發中，下次更新上線）</button>
-          <p class="ai-stub-hint">未來會自動辨識漏水痕跡、管線老化、壁癌、建材等級，並回饋預算建議。</p>
+        <!-- 屋況照片：表單不收檔案，客人加官方 LINE 後傳 -->
+        <h4 class="sub-block-title">屋況照片，加 LINE 後傳給我們</h4>
+        <div class="line-photo line-photo-form">
+          <p>要先加官方 LINE <b>@glninterior</b> 才能傳照片。可以現在加，也可以填完表單再加。<br>傳外觀、廚房、廁所、室內，還有漏水、壁癌或龜裂的地方，附上您填表的姓名。</p>
+          <a href="https://lin.ee/YXt0syEs" target="_blank" rel="noopener" class="btn btn-line-outline">加 LINE 傳照片</a>
         </div>
 
         <div class="step-actions">
@@ -700,7 +670,7 @@
           <div class="field">
             <label>翻新既有廁所數</label>
             <input type="number" name="bathRenovate" min="0" max="10" placeholder="例：2">
-            <p class="field-hint">留空＝未回答，以 <span class="nowrap">2 間</span>估算；確定不翻新請填 <b>0</b>。</p>
+            <p class="field-hint">留空＝未回答，以 <span class="nowrap">2 間</span>估算；確定不翻新請填 <b>0</b>。屋齡未滿 15 年先以沿用現有廁所估算，不計入金額。</p>
           </div>
           <div class="field">
             <label>新增廁所數</label>
@@ -713,7 +683,7 @@
               <label><input type="radio" name="kitchen" value="yes"> 是</label>
               <label><input type="radio" name="kitchen" value="no"> 否</label>
             </div>
-            <p class="field-hint">未選＝未回答，以「是（翻新）」估算。</p>
+            <p class="field-hint">未選＝未回答，以「是（翻新）」估算。屋齡未滿 15 年固定選「否」，先以沿用現有廚房估算。</p>
           </div>
         </div>
 
@@ -772,20 +742,9 @@
           <textarea name="styleAvoid" rows="3"></textarea>
         </div>
 
-        <!-- 理想風格照上傳 -->
-        <h4 class="sub-block-title">上傳您喜歡的風格參考照（最多 10 張）</h4>
-        <p class="step-hint">📷 從 IG、Pinterest、雜誌存的圖都可以。設計師會用這些圖判斷您的風格傾向。</p>
-
-        <div class="photo-zone photo-zone-style">
-          <div class="photo-zone-head"><span class="photo-cat-icon">🎨</span><b>理想風格參考</b><span class="photo-count" data-for="ideal">0</span></div>
-          <input type="file" name="photo-ideal" accept="image/*" multiple class="photo-input" data-cat="ideal">
-          <div class="photo-preview" data-preview="ideal"></div>
-        </div>
-
-        <div class="ai-analyze-stub">
-          <button type="button" class="btn btn-outline btn-ai-disabled" disabled>🤖 AI 風格分析（功能開發中，下次更新上線）</button>
-          <p class="ai-stub-hint">未來會自動辨識風格元素（材質／色系／線條），整合進設計師桌面速查卡。</p>
-        </div>
+        <!-- 風格參考圖：一樣加 LINE 後傳 -->
+        <h4 class="sub-block-title">喜歡的風格圖，也用 LINE 傳</h4>
+        <p class="step-hint">📷 IG、Pinterest、雜誌存的圖都可以，加 LINE <b>@glninterior</b> 後，跟屋況照片一起傳。</p>
 
         <div class="step-actions">
           <button type="button" class="btn btn-outline btn-prev">← 上一步</button>
@@ -1283,7 +1242,7 @@
   </div>
 </footer>
 
-<script src="estimate.js?v=20261229a"></script>
-<script src="main.js?v=20261229a"></script>
+<script src="estimate.js?v=20261229e"></script>
+<script src="main.js?v=20261229e"></script>
 </body>
 </html>

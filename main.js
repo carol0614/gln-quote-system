@@ -19,7 +19,7 @@
   // 空字串 = 不送（local dev 預設）。
   // ────────────────────────────────────────────────
   let LEAD_ENDPOINT = '';
-  fetch('config.json?v=20261229a')
+  fetch('config.json?v=20261229e')
     .then(r => r.ok ? r.json() : {})
     .then(cfg => { LEAD_ENDPOINT = (cfg && cfg.leadEndpoint) || ''; })
     .catch(() => { /* 沒設定就跳過，不擋使用者 */ });
@@ -28,7 +28,7 @@
   // 載入係數參數
   // ────────────────────────────────────────────────
   let PARAMS = null;
-  fetch('params.json?v=20261229a')
+  fetch('params.json?v=20261229e')
     .then(r => r.json())
     .then(json => { PARAMS = json; })
     .catch(err => {
@@ -117,6 +117,14 @@
     9: 'I. 您的基本資料'
   };
 
+  // 全形數字、全形 @ 先轉半形再檢查，手機輸入法常會打出全形
+  const tidy = v => String(v || '').normalize('NFKC').trim();
+  function isPhone(v) {
+    const n = tidy(v).replace(/(#|轉|分機|ext\.?).*$/i, '').replace(/[\s\-().]/g, '').replace(/^\+?886(?=[2-9])/, '0');
+    return /^(09\d{8}|0[2-8]\d{7,8}|\+\d{8,15})$/.test(n);
+  }
+  const isEmail = v => /^[^\s@,;]+@[^\s@,;.]+(\.[^\s@,;.]+)*\.[a-z]{2,}$/i.test(tidy(v));
+
   // 真必填＝少了就算不出預算分配（或法遵必要）。順序＝檢查順序。
   // min / max：表單掛了 novalidate，瀏覽器不會擋，範圍一律由這裡把關。
   const REQUIRED_FIELDS = [
@@ -129,8 +137,8 @@
     { step: 2, name: 'rooms',     label: '房數',        type: 'select', min: 1, max: 5,   rangeMsg: '請選 1–5 房' },
     { step: 5, name: 'styleLevel', label: '設計風格層級', type: 'radio' },
     { step: 9, name: 'name',      label: '姓名 / 稱呼', type: 'text' },
-    { step: 9, name: 'phone',     label: '聯絡電話',    type: 'text' },
-    { step: 9, name: 'email',     label: 'Email',       type: 'text' },
+    { step: 9, name: 'phone',     label: '聯絡電話',    type: 'text', valid: isPhone, rangeMsg: '這個電話號碼格式不對，請檢查一次（手機例：0912-345-678，市話請加區碼）' },
+    { step: 9, name: 'email',     label: 'Email',       type: 'text', valid: isEmail, rangeMsg: '這個 Email 格式不對，請檢查一次（例：name@example.com）' },
     { step: 9, name: 'consent1',  label: '同意 GLN 聯繫以提供預算建議服務', type: 'checkbox' },
     { step: 9, name: 'consent2',  label: '了解此預算建議為初步參考',        type: 'checkbox' }
   ];
@@ -148,6 +156,9 @@
     { step: 4, name: 'regularWindows', label: '一般窗扇數',     type: 'number', min: 0, max: 50, rangeMsg: '請填 0–50 之間的扇數', defaultLabel: '0 扇' },
     { step: 4, name: 'balconyWindows', label: '落地窗扇數',     type: 'number', min: 0, max: 20, rangeMsg: '請填 0–20 之間的扇數', defaultLabel: '0 扇' }
   ];
+
+  // 屋齡未滿 15 年，算法不計廚房和廁所的費用（params.json 的 age_threshold），留白時的說明要跟著換
+  const FIT_FREE_LABEL = { bathRenovate: '沿用現有廁所，不計入金額', bathNew: '不新增廁所', kitchen: '沿用現有廚房，不計入金額' };
 
   // 驗證用的合併清單：必填在前、選填在後，同一區塊內維持宣告順序（sort 是穩定的）。
   const VALIDATED_FIELDS = REQUIRED_FIELDS.map(d => ({ ...d, required: true }))
@@ -249,6 +260,7 @@
     if (!isAnswered(desc.name)) {
       return desc.required ? { desc, kind: 'missing' } : null;
     }
+    if (desc.valid && !desc.valid(rawValue(desc.name))) return { desc, kind: 'range' };
     if (desc.min != null || desc.max != null) {
       const n = numOrNull(desc.name);
       if (n == null) return { desc, kind: 'range' };                 // 填了但不是數字
@@ -396,66 +408,6 @@
   fullForm.age.addEventListener('change', autoLockKitchenByAge);
 
   // ────────────────────────────────────────────────
-  // 照片上傳（base64 預覽，AI 評估留 stub）
-  // ────────────────────────────────────────────────
-  const PHOTO_STORE = {}; // { cat: [{ name, dataUrl }] }
-  const MAX_PER_CAT = { exterior: 5, bathroom: 5, kitchen: 5, severe: 5, interior: 5, ideal: 10 };
-
-  function renderPhotoPreview(cat) {
-    const preview = document.querySelector(`[data-preview="${cat}"]`);
-    const counter = document.querySelector(`[data-for="${cat}"]`);
-    if (!preview) return;
-    const photos = PHOTO_STORE[cat] || [];
-    counter.textContent = photos.length;
-    preview.innerHTML = photos.map((p, i) => `
-      <div class="photo-thumb">
-        <img src="${p.dataUrl}" alt="${p.name}">
-        <button type="button" class="photo-remove" data-cat="${cat}" data-idx="${i}" aria-label="移除">×</button>
-      </div>
-    `).join('');
-  }
-
-  document.querySelectorAll('.photo-input').forEach(input => {
-    input.addEventListener('change', async (e) => {
-      const cat = input.dataset.cat;
-      const max = MAX_PER_CAT[cat] || 5;
-      PHOTO_STORE[cat] = PHOTO_STORE[cat] || [];
-      const files = Array.from(e.target.files || []);
-      for (const file of files) {
-        if (PHOTO_STORE[cat].length >= max) {
-          alert(`此類已達上限 ${max} 張，請先移除舊照片。`);
-          break;
-        }
-        if (file.size > 8 * 1024 * 1024) {
-          alert(`${file.name} 超過 8MB，請壓縮後上傳。`);
-          continue;
-        }
-        const dataUrl = await new Promise((res, rej) => {
-          const r = new FileReader();
-          r.onload = () => res(r.result);
-          r.onerror = rej;
-          r.readAsDataURL(file);
-        });
-        PHOTO_STORE[cat].push({ name: file.name, dataUrl });
-      }
-      input.value = '';
-      renderPhotoPreview(cat);
-    });
-  });
-
-  // 委派移除按鈕
-  document.addEventListener('click', (e) => {
-    const btn = e.target.closest('.photo-remove');
-    if (!btn) return;
-    const cat = btn.dataset.cat;
-    const idx = parseInt(btn.dataset.idx, 10);
-    if (PHOTO_STORE[cat]) {
-      PHOTO_STORE[cat].splice(idx, 1);
-      renderPhotoPreview(cat);
-    }
-  });
-
-  // ────────────────────────────────────────────────
   // 收集表單資料 → estimate inputs
   // ────────────────────────────────────────────────
   // collectQuickInputs 已移除（quick form 改為 landing.html）
@@ -478,13 +430,14 @@
     // ─── 未填題目盤點 ───
     // 只要 OPTIONAL_TRACKED 的題目留白就記一筆；填 0 不算未填（numOrNull / isAnswered 都用
     // trim() === '' 判空，不用 falsy）。這份清單同時餵給：結果頁備註區、信心度 missing_answers。
+    const bathFree = Number.isFinite(age) && PARAMS && age < PARAMS.bathroom_addon.age_threshold; // 跟 calcBathroom 同一條線
     const missingAnswers = OPTIONAL_TRACKED
       .filter(d => d.trackMissing !== false && !isAnswered(d.name))
       .map(d => ({
         step: d.step,
         section: STEP_TITLES[d.step] || '',
         label: d.label,
-        defaultLabel: d.defaultLabel
+        defaultLabel: bathFree && FIT_FREE_LABEL[d.name] || d.defaultLabel
       }));
 
     // 選填欄位取值：null（＝留白）才走預設值，0 一律尊重使用者填的 0
@@ -508,8 +461,8 @@
       floors: numOrNull('floors') == null ? 2 : numOrNull('floors'),
       balconies: parseInt(val('balconies'), 10) || 0,
       // 未選＝未回答，預設「是（翻新）」，與改版前的預設勾選一致
-      hasKitchen: kitchenRaw === '' ? true : kitchenRaw === 'yes',
-      bathroomsRenovate: bathRenoV == null ? 2 : bathRenoV,
+      hasKitchen: kitchenRaw === '' ? !bathFree : kitchenRaw === 'yes',
+      bathroomsRenovate: bathRenoV == null ? (bathFree ? 0 : 2) : bathRenoV,
       bathroomsNew: bathNewV == null ? 0 : bathNewV,
       regularWindows: regWinV == null ? 0 : regWinV,
       balconyWindows: balWinV == null ? 0 : balWinV,
@@ -519,8 +472,8 @@
       meta: {
         equipOther: val('equipOther'),
         name: f.name.value,
-        phone: f.phone.value,
-        email: f.email.value,
+        phone: tidy(f.phone.value),
+        email: tidy(f.email.value),
         lineId: val('lineId'),
         source: f.source.value,
         contactPref: f.contactPref.value,
@@ -535,12 +488,18 @@
         moveInMonth: f.moveInMonth.value,
         designType: designType,
         designNeeds: f.designNeeds.value,
+        floor: val('floor'),
+        elevator: val('elevator'),
+        layoutNow: val('layoutNow'),
+        pressure: val('pressure'),
+        kitchenFreq: val('kitchenFreq'),
+        specialNeed: val('specialNeed'),
         members: f.members.value,
         storage: f.storage.value,
         serviceScope: f.serviceScope.value,
         siteVisit: f.querySelector('input[name="siteVisit"]:checked')?.value,
         notes: f.notes.value,
-        photoCounts: Object.fromEntries(Object.entries(PHOTO_STORE).map(([k, arr]) => [k, arr.length]))
+        photoCounts: {} // 表單不收照片，客人加 LINE 後傳（Carol 12/29）。欄位留著，後端的「照片數」會是 0
       }
     };
   }
@@ -631,8 +590,9 @@
     // google-apps-script.gs 的 HEADERS 是固定 46 欄，加欄位需要 Carol 重新部署 Apps Script，
     // 所以這裡把新資料併進「既有欄位」：
     //   ① equipOther 文字 → 併入 largeEquipment 陣列（GAS 端 join('、') 會落在原本那一格）
-    //   ② 未填題清單     → 併入 meta.notes（原「其他補充」欄）
-    // 兩者都只影響送出的 payload，不動用來計算的 inputs。
+    //   ② 樓層、電梯、現況格局、時間壓力、廚房使用頻率、特殊需求 → 併入 meta.notes
+    //   ③ 未填題清單     → 併入 meta.notes，一定要放最後（GAS 用「［未填題目」切段）
+    // 三者都只影響送出的 payload，不動用來計算的 inputs。
     const meta = inputs.meta || {};
     const largeEquipmentOut = (inputs.largeEquipment || []).slice();
     // GAS 端用 join('、') 寫成一格，所以「、」和「,」必須先換掉，
@@ -649,7 +609,11 @@
     const missingNote = missingList.length
       ? `［未填題目（已用預設值估算）］${missingList.map(m => `${m.section} → ${m.label}：以${/^[0-9]/.test(m.defaultLabel) ? ' ' + m.defaultLabel + ' ' : '「' + m.defaultLabel + '」'}估算`).join('；')}`
       : '';
-    const notesOut = [meta.notes, missingNote].filter(s => s && String(s).trim()).join('\n');
+    const extraNote = [
+      ['樓層 / 總樓層', meta.floor], ['電梯', meta.elevator], ['現況廳/衛/廚', meta.layoutNow],
+      ['時間壓力', meta.pressure], ['廚房使用頻率', meta.kitchenFreq], ['特殊需求', meta.specialNeed]
+    ].filter(([, v]) => v && String(v).trim()).map(([k, v]) => `【${k}】${String(v).trim()}`).join('\n');
+    const notesOut = [meta.notes, extraNote, missingNote].filter(s => s && String(s).trim()).join('\n');
 
     const payload = {
       submittedAt: new Date().toISOString(),
@@ -710,8 +674,12 @@
       <div class="result-line-cta">
         <p class="result-line-eyebrow">🎁 LINE 好友限定</p>
         <p class="result-line-title">加 LINE 可以更快接上設計師</p>
-        <p class="result-line-sub">設計師會在 <span class="nowrap">24 小時內</span>主動聯絡您。想更快談到，也可以直接加我們的官方 LINE：</p>
+        <p class="result-line-sub">專人會在<span class="nowrap">兩個工作日內</span>聯絡您。想更快談到，也可以直接加我們的官方 LINE：</p>
         <a href="https://lin.ee/YXt0syEs" target="_blank" rel="noopener" class="btn btn-line btn-line-lg">預約專人諮詢 →</a>
+        <div class="line-photo">
+          <p><b>照片要先加 LINE 才能傳。</b><br>傳基地或現況照片、圖面都可以，附上您填表的姓名。</p>
+          <a href="https://lin.ee/YXt0syEs" target="_blank" rel="noopener" class="btn btn-line-outline">加 LINE 傳照片</a>
+        </div>
         <p class="result-line-meta">官方 LINE ID：@glninterior　·　0910-859-525</p>
       </div>
 
@@ -730,6 +698,9 @@
     modal.scrollTop = 0;
   }
 
+  // params.json 的 strategy 是內部註記，不印給客人。變數多的兩級才多一句提醒
+  const TIER_NOTES = { '中低': '建議先安排丈量', '低': '變數比較多，先當參考' };
+
   const SCOPE_LABELS = { full: '全屋', partial: '局部（主體 −20%）' };
   const HOUSE_FORM_LABELS = {
     apartment: '大樓',
@@ -739,8 +710,15 @@
     other: '其他'
   };
 
+  // 列印或存 PDF 前把收合的內容都打開，印完還原
+  let folded = [];
+  const unfold = () => { const c = resultBody.querySelectorAll('details:not([open])'); if (c.length) { folded = [...c]; folded.forEach(d => { d.open = true; }); } };
+  window.addEventListener('beforeprint', unfold);
+  window.addEventListener('afterprint', () => { folded.forEach(d => { d.open = false; }); folded = []; });
+
   function showResult(inputs, result, isQuick) {
     const meta = inputs.meta || {};
+    const OPEN = window.innerWidth >= 768 ? ' open' : ''; // 手機先收合，電腦和列印時展開
     const conf = result.confidence;
     const b = result.breakdown;
     const caseLabel = (PARAMS.case_type.options.find(o => o.key === inputs.caseType) || {}).label || inputs.caseType;
@@ -754,7 +732,8 @@
 
     // 丈量提案費用（依坪數 + 透天）
     const isTownhouse = inputs.caseType === 'townhouse_mid' || inputs.caseType === 'townhouse_old';
-    const measureFeeLabel = (inputs.ping >= 45 || isTownhouse) ? '20,000 元' : '10,000 元';
+    // 照品牌手冊（Carol 2026-12-29）：45 坪以下 1 萬；超過 45 坪或透天 2 萬；100 坪以上 5 萬
+    const measureFeeLabel = inputs.ping >= 100 ? '50,000 元' : (inputs.ping > 45 || isTownhouse) ? '20,000 元' : '10,000 元';
 
     // ─── 價格未定設備註記（充電樁 / Powerwall、其他）───
     // 這些項目金額計 0、不進區間，只在「大型設備」區塊列一行說明，避免亂報。
@@ -805,22 +784,17 @@
     const missingList = inputs.missingAnswers || [];
     let missingBlock = '';
     if (missingList.length) {
-      // 中英數混排才留半寬空格 + nowrap 鎖住「數字 + 單位」；純中文標籤用「」包，不留空格
-      const rows = missingList.map(m => {
-        const d = /^[0-9]/.test(m.defaultLabel)
-          ? `以 <span class="nowrap">${m.defaultLabel}</span>估算`
-          : `以「${m.defaultLabel}」估算`;
-        return `<li><b>${m.section}</b> → ${m.label}：未填，${d}</li>`;
+      const rows = missingList.map(x => {
+        const d = /^[0-9]/.test(x.defaultLabel)
+          ? `以 <span class="nowrap">${x.defaultLabel}</span>估算`
+          : `以「${x.defaultLabel}」估算`;
+        return `<li>${x.label}：${d}</li>`;
       }).join('');
       missingBlock = `
         <div class="result-callout callout-missing">
-          <div class="callout-head">
-            <span class="callout-icon">⚠️</span>
-            <h3>以下項目未填寫，已用預設值估算</h3>
-          </div>
-          <p class="callout-lead">預算分配仍完整算出，但這 <span class="nowrap">${missingList.length} 項</span>是我們替您假設的：</p>
-          <ul class="missing-list">${rows}</ul>
-          <p class="callout-foot">💡 因此本次<b>信心度已下調</b>，區間會拉寬；實際金額以現勘為準。回到對應區塊補填，可讓區間更準確。</p>
+          <h3>有 ${missingList.length} 項沒填，先用預設值估算</h3>
+          <p class="callout-lead">因此金額範圍會比較寬，上面的信心度不受影響。補填後會更準，實際金額以現勘為準。</p>
+          <details class="fold-in"${OPEN}><summary>看是哪 ${missingList.length} 項</summary><ul class="missing-list">${rows}</ul></details>
         </div>
       `;
     }
@@ -834,15 +808,37 @@
         <div class="result-callout callout-recommend">
           <div class="callout-head">
             <span class="callout-icon">🛠️</span>
-            <h3>30 年+ 屋齡基本工項建議</h3>
+            <h3>30 年以上的房子，這三項要一起做</h3>
           </div>
-          <p class="callout-lead">您的房屋屋齡 <b>${inputs.age} 年</b>。對於 30 年以上的房屋，<b>以下三項建議都要做</b>：</p>
-          <ol class="callout-list">
-            <li><b>衛浴打除重做</b> ─ 老化的防水層通常已失效，漏水隱患高</li>
-            <li><b>全屋防水重做</b> ─ 衛浴、廚房、陽台、外牆需整體規劃</li>
-            <li><b>管線全換</b> ─ 水管、電線、瓦斯管常已老化或不符現行規範</li>
-          </ol>
-          <p class="callout-foot">💡 本預算建議已假設這三項都會做。若您近 10 年內已更新過，請在「最近一次裝修」欄位填寫，我們會酌減。</p>
+          <p class="callout-lead">屋齡 <b>${inputs.age} 年</b>，建議衛浴打除、全屋防水、管線全換都要做，這次的金額也照這三項來估。</p>
+          <p class="callout-foot">近年更新過的話，請寫在「其他補充」，現場丈量時設計師會確認哪些可以保留，再調整金額。</p>
+        </div>
+      `;
+    }
+
+    if (inputs.age >= 30 && recentlyRenovated) {
+      oldHouseBlock = `
+        <div class="result-callout callout-recommend">
+          <div class="callout-head">
+            <span class="callout-icon">🛠️</span>
+            <h3>您 ${lastReno} 年前裝修過</h3>
+          </div>
+          <p class="callout-lead">這次的金額還是照整間重做來估，沒有先扣掉已經更新的部分。現場丈量時，設計師會確認防水、管線和衛浴哪些可以保留，再調整金額。</p>
+        </div>
+      `;
+    }
+
+    // ─── 屋齡未滿 15 年：廚衛沿用現有。客人有填要做廁所時，要講清楚沒算進去 ───
+    // 未滿 15 年不計廚房和廁所：有填要做就提醒還沒算，沒填也在金額下面寫一行
+    let bathBlock = '', scopeLine = '';
+    if (inputs.age < PARAMS.bathroom_addon.age_threshold) {
+      const bath = [inputs.bathroomsRenovate > 0 && `翻新 ${inputs.bathroomsRenovate} 間廁所`, inputs.bathroomsNew > 0 && `新增 ${inputs.bathroomsNew} 間廁所`].filter(Boolean);
+      const want = bath.concat(inputs.hasKitchen ? '翻新廚房' : []);
+      if (!want.length) scopeLine = '<p class="result-scope">屋齡未滿 15 年，這個金額沿用現有的廚房和廁所，不含翻新費用。</p>';
+      else bathBlock = `
+        <div class="result-callout callout-missing">
+          <h3>${[inputs.hasKitchen && '廚房', bath.length && '廁所'].filter(Boolean).join('和')}的費用還沒算進來</h3>
+          <p class="callout-lead">您填了${want.join('、')}。屋齡未滿 15 年，這次先以沿用現有廚衛估算，金額不含這部分，現場丈量後再另外報給您。</p>
         </div>
       `;
     }
@@ -903,134 +899,101 @@
       return m ? `<li><b>${m.icon} ${k}</b>　${m.diff}</li>` : '';
     }).join('');
 
+    const fold = (title, note, html) => `
+      <details class="result-section fold"${OPEN}>
+        <summary><h4>${title}</h4>${note ? `<span class="fold-note">${note}</span>` : ''}</summary>
+        ${html}
+      </details>`;
+    const tierName = conf.label.replace(/^\S+\s*/, '');
+
     resultBody.innerHTML = `
-      <!-- ① 區間 + 信心度 -->
+      <!-- ① 金額 -->
       <p class="result-eyebrow">Your Estimated Range</p>
       <h2 class="result-range">NT$ ${fmt(result.clientRange[0])} – ${fmt(result.clientRange[1])} 萬</h2>
-      <p class="result-confidence">${conf.label}　·　${conf.strategy}</p>
-      <p class="result-conf-meta">區間寬度 ${conf.lowerPct}% / +${conf.upperPct}%　·　信心分 ${conf.score >= 0 ? '+' : ''}${conf.score}　·　依您填的 <span class="nowrap">${(conf.reasons || []).length} 項</span>條件動態計算</p>
+      <p class="result-confidence">估算信心度 ${conf.label}${TIER_NOTES[tierName] ? '　·　' + TIER_NOTES[tierName] : ''}</p>
+      ${scopeLine}
 
       ${missingBlock}
+      ${bathBlock}
       ${oldHouseBlock}
       ${budgetBlock}
       ${glvBlock}
 
-      <!-- ② 你的房子摘要 -->
+      <!-- ② 分類金額 -->
       <div class="result-section">
-        <h4>您的房屋摘要</h4>
-        <div class="result-row"><span class="label">案型<span class="row-note">依屋齡與房屋型態判定</span></span><span class="value">${caseLabel}</span></div>
-        <div class="result-row"><span class="label">房屋型態 / 施作範圍</span><span class="value">${HOUSE_FORM_LABELS[inputs.houseForm] || inputs.houseForm || ''}　·　${SCOPE_LABELS[inputs.scope] || inputs.scope || ''}</span></div>
-        <div class="result-row"><span class="label">屋齡 / 坪數</span><span class="value">${inputs.age} 年　·　${inputs.ping} 坪</span></div>
-        <div class="result-row"><span class="label">所在區域</span><span class="value">${inputs.county}</span></div>
-        <div class="result-row"><span class="label">屋況</span><span class="value">${conditionLabels}</span></div>
-        <div class="result-row"><span class="label">設計風格</span><span class="value">${styleLabel}</span></div>
-      </div>
-
-      <!-- ③ 6 大類視覺化 -->
-      <div class="result-section">
-        <h4>預算分配（依 8 大類）</h4>
-        <p class="section-sub">每根長條的相對長度＝該類佔比；右側為金額（萬）。</p>
+        <h4>預算分配</h4>
         <div class="cat-bars">${catVizHtml}${equipNoteStandalone}</div>
       </div>
 
-      <!-- ④ 費用組成 -->
-      <div class="result-section">
-        <h4>費用組成（NT$ 萬）</h4>
+      <!-- ③ 預約 -->
+      <div class="result-line-cta">
+        <p class="result-line-title">預約專人諮詢</p>
+        <p class="result-line-sub">專人會在<span class="nowrap">兩個工作日內</span>回覆您，線上評估 <span class="nowrap">30 分鐘</span>免費。${meta.lineId
+          ? `已收到您的 LINE ID <strong>${escapeHtml(meta.lineId)}</strong>，會`
+          : '加 LINE 並留言「預算分配表」，'}一併送上依您案型整理的<strong>必檢測工程清單</strong>。</p>
+        <a href="https://lin.ee/YXt0syEs" target="_blank" rel="noopener" class="btn btn-line btn-line-lg">預約專人諮詢 →</a>
+        <div class="line-photo">
+          <p><b>照片要先加 LINE 才能傳。</b><br>傳漏水、壁癌、廚房、廁所和喜歡的風格圖，附上您填表的姓名。</p>
+          <a href="https://lin.ee/YXt0syEs" target="_blank" rel="noopener" class="btn btn-line-outline">加 LINE 傳照片</a>
+        </div>
+        <p class="result-line-meta">官方 LINE ID：@glninterior　·　0910-859-525</p>
+      </div>
+
+      <!-- ④ 其餘內容：手機收合，點開看 -->
+      ${fold('費用組成', `預估總價 ${fmt(result.total)} 萬`, `
         <div class="result-row"><span class="label">每坪單價${inputs.scope === 'partial' ? '<span class="row-note">已含局部折扣</span>' : ''}</span><span class="value">${result.unitPriceEffective} 萬</span></div>
         <div class="result-row"><span class="label">工程小計</span><span class="value">${fmt(result.engineeringSubtotal)}</span></div>
         <div class="result-row"><span class="label">設計費</span><span class="value">${result.designFee}（${b.designFeePerPing}/坪 × ${b.designPing} 坪）</span></div>
         <div class="result-row"><span class="label">監工費（10%）</span><span class="value">${result.supervisionFee}</span></div>
         <div class="result-row"><span class="label">稅金（5%）</span><span class="value">${result.tax}</span></div>
-        <div class="result-row total"><span class="label">預估總價</span><span class="value">NT$ ${fmt(result.total)} 萬</span></div>
-      </div>
+        <div class="result-row total"><span class="label">預估總價</span><span class="value">NT$ ${fmt(result.total)} 萬</span></div>`)}
 
-      <!-- ⑤ 信心度組成 -->
-      <div class="result-section">
-        <h4>為什麼是這個信心度？</h4>
-        <ul class="reason-list">${reasonHtml}</ul>
-      </div>
+      ${fold('下一步：丈量提案', measureFeeLabel, `
+        <ul class="value-list">
+          <li>✅ 設計師及總監現場丈量 <span class="nowrap">2–4 小時</span>，確認屋況及需求</li>
+          <li>✅ 量身製作 2–4 週的提案（預算／風格／平面規劃）</li>
+          <li>✅ 提案會議：討論平面格局、設計方向和預算<br><small>＊報告僅供現場討論使用</small></li>
+          <li>✅ <b>簽設計約後丈量費全額折抵設計費</b></li>
+        </ul>
+        <p class="callout-foot">收費是為了<b>確保雙方有誠意合作</b>，並保障已簽約客戶的服務品質（設計師 90% 工時須留給簽約客戶）。</p>`)}
 
-      <!-- ⑥ 為什麼有價差（教育） -->
-      <div class="result-section">
-        <h4>為什麼同坪數會有價差？</h4>
+      ${fold('您的房屋摘要', `${inputs.ping} 坪　·　${inputs.age} 年`, `
+        <div class="result-row"><span class="label">案型<span class="row-note">依屋齡與房屋型態判定</span></span><span class="value">${caseLabel}</span></div>
+        <div class="result-row"><span class="label">房屋型態 / 施作範圍</span><span class="value">${HOUSE_FORM_LABELS[inputs.houseForm] || inputs.houseForm || ''}　·　${SCOPE_LABELS[inputs.scope] || inputs.scope || ''}</span></div>
+        <div class="result-row"><span class="label">屋齡 / 坪數</span><span class="value">${inputs.age} 年　·　${inputs.ping} 坪</span></div>
+        <div class="result-row"><span class="label">所在區域</span><span class="value">${inputs.county}</span></div>
+        <div class="result-row"><span class="label">屋況</span><span class="value">${conditionLabels}</span></div>
+        <div class="result-row"><span class="label">設計風格</span><span class="value">${styleLabel}</span></div>`)}
+
+      ${fold('為什麼是這個信心度', tierName, `
+        <p class="result-conf-meta">金額範圍 ${conf.lowerPct}% / +${conf.upperPct}%　·　信心分 ${conf.score >= 0 ? '+' : ''}${conf.score}</p>
+        <ul class="reason-list">${reasonHtml}</ul>`)}
+
+      ${fold('為什麼同坪數會有價差', '', `
         <p class="section-sub">同樣 30 坪，可能 200 萬也可能 600 萬。差異主要在這幾個地方：</p>
         <ul class="diff-list">${diffRows}</ul>
-        <p class="diff-foot">→ 現場勘查後，我們會依照屋況、環境及需求，給您更準確的預算範圍及提案。<br><b>設計流程後會有詳細報價書。</b></p>
-      </div>
+        <p class="diff-foot">→ 現場勘查後，我們會依照屋況、環境及需求，給您更準確的預算範圍及提案。<br><b>設計流程後會有詳細報價書。</b></p>`)}
 
-      <!-- ⑦ 丈量提案價值 -->
-      <div class="result-callout callout-value">
-        <div class="callout-head">
-          <span class="callout-icon">📐</span>
-          <h3>下一步：丈量提案（${measureFeeLabel}）</h3>
-        </div>
-        <p class="callout-lead">您現在拿到的是「<b>區間粗估</b>」。下一階段「<b>丈量提案</b>」會給您：</p>
-        <ul class="value-list">
-          <li>✅ 設計師及總監現場丈量 1–2 小時，確認屋況及需求</li>
-          <li>✅ 量身製作 2–4 週的提案（預算／風格／平面規劃）</li>
-          <li>✅ 提案會議：說明及討論平面格局制定、設計方向、預算討論建議<br><small>＊備註：報告僅供現場討論使用</small></li>
-          <li>✅ <b>簽設計約後丈量費全額折抵設計費</b>，等於免費</li>
-        </ul>
-        <p class="callout-foot">💡 收費目的是<b>確保雙方有誠意合作</b>，並保障已簽約客戶的服務品質（設計師 90% 工時須留給簽約客戶）。</p>
-      </div>
-
-      <!-- ⑧ 解鎖資源（gated PDFs，填完表單後解鎖） -->
-      <div class="result-unlocked">
-        <div class="unlocked-head">
-          <span class="unlocked-icon">🎁</span>
-          <h3>感謝您完成填寫，為您解鎖兩份精選資源</h3>
-          <p class="unlocked-sub">由 GLN 17 年實戰經驗整理，限完成預算分配的屋主取得。</p>
-        </div>
-        <div class="unlocked-grid">
-          <a href="https://canva.link/j3xqsy8targlex8" target="_blank" rel="noopener" class="unlocked-card">
-            <span class="unlocked-tag">老屋翻新</span>
-            <h4>老屋翻新／自地自建精華版</h4>
-            <ul class="unlocked-bullets">
-              <li>什麼是翻新必做工程項目？</li>
-              <li>翻新預備與 2026 最新預算配置</li>
-              <li>翻新結構補強還是重建？</li>
-              <li>自地自建費用與時程</li>
-            </ul>
-            <span class="unlocked-cta">立即查看 →</span>
-          </a>
-          <a href="https://canva.link/jmde00ye6wnhj1y" target="_blank" rel="noopener" class="unlocked-card">
-            <span class="unlocked-tag">補助申請</span>
-            <h4>2026 老宅延壽補助申請懶人包</h4>
-            <p class="unlocked-desc">最新申請條件、可補助金額、流程與所需文件一次看完。GLN 承接案件可免費協助評估資格。</p>
-            <span class="unlocked-cta">立即查看 →</span>
-          </a>
-        </div>
-      </div>
-
-      <!-- ⑨ LINE CTA + 隱藏資源 -->
-      <div class="result-line-cta">
-        <p class="result-line-eyebrow">🎁 LINE 好友限定</p>
-        <p class="result-line-title">${meta.lineId ? '預約專人諮詢領取限定資源' : '預約專人諮詢，領取限定資源'}</p>
-        <p class="result-line-sub">${meta.lineId
-          ? `已收到您的 LINE ID <strong>${escapeHtml(meta.lineId)}</strong>，專人聯絡時將同步推送：`
-          : '請告知您的 LINE ID（或留言「預算分配表」），即可同步收到：'}</p>
-        <ul class="result-line-perks">
-          <li>📕 <strong>必檢測工程清單</strong>（依您的案型客製，限定資源）</li>
-          <li>📞 設計師 <span class="nowrap">24 小時內</span>專人回覆您的客製建議</li>
-          <li>📐 預約免費 <span class="nowrap">30 分鐘</span>線上評估或現場丈量試用</li>
-        </ul>
-        <a href="https://lin.ee/YXt0syEs" target="_blank" rel="noopener" class="btn btn-line btn-line-lg">預約專人諮詢 →</a>
-        <p class="result-line-meta">官方 LINE ID：@glninterior　·　0910-859-525</p>
+      <!-- ⑤ 解鎖資源 -->
+      <div class="result-section result-gifts">
+        <h4>為您解鎖兩份資源</h4>
+        <a href="https://canva.link/j3xqsy8targlex8" target="_blank" rel="noopener"><b>老屋翻新／自地自建精華版</b><span>必做工程、預算配置、補強或重建</span></a>
+        <a href="https://canva.link/jmde00ye6wnhj1y" target="_blank" rel="noopener"><b>2026 老宅延壽補助懶人包</b><span>申請條件、金額、流程與文件</span></a>
       </div>
 
       <div class="result-cta">
-        <button class="btn btn-primary" onclick="window.print()">🖨️ 儲存成 PDF</button>
+        <button class="btn btn-primary" id="btn-pdf">🖨️ 儲存成 PDF</button>
         <button class="btn btn-outline" onclick="document.getElementById('result-modal').hidden = true">關閉視窗</button>
-        <p class="print-hint">按下後在列印視窗把「目的地」選成「另存為 PDF」，就能存下這份報告帶走。</p>
+        <p class="print-hint">在列印視窗把「目的地」選成「另存為 PDF」，收合的內容也會一起存下來。</p>
       </div>
 
-      <!-- ⑩ 免責 -->
+      <!-- ⑥ 免責 -->
       <p class="result-disclaimer">
-        ⚠️ 本預算建議為初步參考區間，最終報價以現場勘查後正式報價單為準。<br>
-        區間係依您填寫的資料 + GLN 過往案例反推之每坪基準價推算，實際金額可能因屋況、材料庫存、施工難度而調整。<br>
-        本系統預算建議不含家電、家具、軟裝採購（除非另行討論）。
+        ⚠️ 本預算建議為初步參考區間，依您填寫的資料和 GLN 過往案例的每坪基準價推算，實際金額會因屋況、材料和施工難度調整，以現場勘查後的正式報價單為準。<br>
+        金額含冷氣和您勾選的設備，不含活動家具、軟裝和其他家電採購（除非另行討論）。
       </p>
     `;
+    document.getElementById('btn-pdf').onclick = () => { unfold(); window.print(); };
 
     modal.hidden = false;
     modal.scrollTop = 0;
@@ -1066,16 +1029,16 @@
     // 土地／其他型態、自地自建／旅宿／商用：沒有估價模型，硬套住宅係數會報出
     // 誤導客戶的數字。改走「專人評估」——不給金額，但答案照樣完整送出。
     if (GLNEstimate.needsConsult(inputs.houseForm, inputs.meta.designType)) {
-      sendLead(inputs, null);
       showConsultResult(inputs);
+      sendLead(inputs, null);
       console.log('[GLN] 專人評估留資：', { inputs });
       return;
     }
 
     try {
       const result = GLNEstimate.estimate(PARAMS, inputs);
-      sendLead(inputs, result); // fire-and-forget，不擋 UI
       showResult(inputs, result, false);
+      sendLead(inputs, result); // 不擋畫面
       console.log('[GLN] 完整預算分配：', { inputs, result });
     } catch (err) {
       console.error(err);
