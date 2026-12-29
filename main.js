@@ -19,7 +19,7 @@
   // 空字串 = 不送（local dev 預設）。
   // ────────────────────────────────────────────────
   let LEAD_ENDPOINT = '';
-  fetch('config.json?v=20261229e')
+  fetch('config.json?v=20261229f')
     .then(r => r.ok ? r.json() : {})
     .then(cfg => { LEAD_ENDPOINT = (cfg && cfg.leadEndpoint) || ''; })
     .catch(() => { /* 沒設定就跳過，不擋使用者 */ });
@@ -28,7 +28,7 @@
   // 載入係數參數
   // ────────────────────────────────────────────────
   let PARAMS = null;
-  fetch('params.json?v=20261229e')
+  fetch('params.json?v=20261229f')
     .then(r => r.json())
     .then(json => { PARAMS = json; })
     .catch(err => {
@@ -532,7 +532,7 @@
       toast = document.createElement('div');
       toast.id = 'gated-toast';
       toast.className = 'gated-toast';
-      toast.innerHTML = '🔒 完成下方預算分配填寫，<br>即可解鎖兩份精選資源。';
+      toast.innerHTML = '🔒 完成下方預算分配填寫，<br>即可解鎖一份精選資源。';
       document.body.appendChild(toast);
     }
     toast.classList.remove('hide');
@@ -976,9 +976,8 @@
 
       <!-- ⑤ 解鎖資源 -->
       <div class="result-section result-gifts">
-        <h4>為您解鎖兩份資源</h4>
+        <h4>為您解鎖一份資源</h4>
         <a href="https://canva.link/j3xqsy8targlex8" target="_blank" rel="noopener"><b>老屋翻新／自地自建精華版</b><span>必做工程、預算配置、補強或重建</span></a>
-        <a href="https://canva.link/jmde00ye6wnhj1y" target="_blank" rel="noopener"><b>2026 老宅延壽補助懶人包</b><span>申請條件、金額、流程與文件</span></a>
       </div>
 
       <div class="result-cta">
