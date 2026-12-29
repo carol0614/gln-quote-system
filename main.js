@@ -19,7 +19,7 @@
   // 空字串 = 不送（local dev 預設）。
   // ────────────────────────────────────────────────
   let LEAD_ENDPOINT = '';
-  fetch('config.json?v=20260831b')
+  fetch('config.json?v=20261229a')
     .then(r => r.ok ? r.json() : {})
     .then(cfg => { LEAD_ENDPOINT = (cfg && cfg.leadEndpoint) || ''; })
     .catch(() => { /* 沒設定就跳過，不擋使用者 */ });
@@ -28,7 +28,7 @@
   // 載入係數參數
   // ────────────────────────────────────────────────
   let PARAMS = null;
-  fetch('params.json?v=20260831b')
+  fetch('params.json?v=20261229a')
     .then(r => r.json())
     .then(json => { PARAMS = json; })
     .catch(err => {
@@ -654,7 +654,7 @@
     const payload = {
       submittedAt: new Date().toISOString(),
       source: 'gln-quote-web',
-      version: 'v3.3',
+      version: 'v3.4',
       inputs: {
         ...inputs,
         largeEquipment: largeEquipmentOut,

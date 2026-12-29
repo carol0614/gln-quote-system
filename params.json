@@ -1,17 +1,17 @@
 {
-  "version": "3.3",
+  "version": "3.4",
   "created_at": "2026-05-24",
   "applies_to": "GLN 老屋翻新 / 中古 / 新成屋 / 預售客變 / 透天（Phase 1）",
   "currency": "TWD",
   "unit": "萬",
   "note": "依 GLN 預算分配系統 v3 總表（generate_v3_master.py v3.3）重建。9-step 公式，案型參數承擔屋齡折扣。",
 
-  "base_price_per_ping_10k": 7.0,
+  "base_price_per_ping_10k": 5.85,
 
   "case_type": {
     "description": "案型參數（單選必答，承擔屋齡折扣）",
     "options": [
-      { "key": "new_house",       "label": "新成屋 / 預售客變",     "multiplier": 0.80, "force_scale_one": true,  "kitchen_default": false, "bathroom_default": false, "window_default": false, "category": "apartment" },
+      { "key": "new_house",       "label": "新成屋 / 預售客變",     "multiplier": 0.957, "force_scale_one": true,  "kitchen_default": false, "bathroom_default": false, "window_default": false, "category": "apartment" },
       { "key": "midage",          "label": "新古屋（5–20 年，大樓/公寓）", "multiplier": 0.90, "category": "apartment" },
       { "key": "old_house",       "label": "中古／老屋（20 年+，大樓/公寓）",   "multiplier": 1.10, "category": "apartment" },
       { "key": "townhouse_mid",   "label": "透天（20 年以下）",        "multiplier": 1.15, "category": "townhouse" },
@@ -196,10 +196,10 @@
       "young_age_bonus": { "age_below": 15, "score": 1 }
     },
     "tiers": [
-      { "min_score": 3,   "label": "🟢 高",   "lower_pct": -5,  "upper_pct": 5,  "strategy": "正常顯示，鼓勵直接諮詢", "color": "sage" },
-      { "min_score": 1,   "label": "🟡 中",   "lower_pct": -10, "upper_pct": 5,  "strategy": "正常顯示 + 提示需現勘確認", "color": "highlight" },
-      { "min_score": -1,  "label": "🟠 中低", "lower_pct": -15, "upper_pct": 10, "strategy": "顯示 + 強調建議優先現勘", "color": "ochre" },
-      { "min_score": -999,"label": "🔴 低",   "lower_pct": -20, "upper_pct": 15, "strategy": "顯示但加紅字提醒區間僅供概念", "color": "rose" }
+      { "min_score": 3,   "label": "🟢 高",   "lower_pct": -20, "upper_pct": 20, "strategy": "正常顯示，鼓勵直接諮詢", "color": "sage" },
+      { "min_score": 1,   "label": "🟡 中",   "lower_pct": -20, "upper_pct": 20, "strategy": "正常顯示 + 提示需現勘確認", "color": "highlight" },
+      { "min_score": -1,  "label": "🟠 中低", "lower_pct": -20, "upper_pct": 20, "strategy": "顯示 + 強調建議優先現勘", "color": "ochre" },
+      { "min_score": -999,"label": "🔴 低",   "lower_pct": -20, "upper_pct": 20, "strategy": "顯示但加紅字提醒區間僅供概念", "color": "rose" }
     ]
   },
 
